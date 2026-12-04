@@ -1291,6 +1291,27 @@
 
   wirePdfDropZone('#pdfImportDropZone', '#pdfImportFile', '#pdfImportStatus', file => { setDropFileName(file.name); handleFile(file); });
 
+  // Reads an invoice PDF from one of the accepted suppliers (keys of SUPPLIER_LABELS) into the
+  // shape tcrUpdateBuild takes. Returns { supplier, type, header, built, issues } or { error }.
+  const SUPPLIER_LABELS = { tcr: 'TCR Americas', fortbrand: 'Fortbrand' };
+  function readSupplierPdf(rows, fileName, accepted){
+    const type = detectInvoiceType(rows);
+    const list = accepted.map(k => SUPPLIER_LABELS[k]).join(', ');
+    if(accepted.indexOf(type) === -1){
+      return { error: `"${fileName}" isn't an invoice from an accepted supplier (${list}).` };
+    }
+    if(type === 'tcr'){
+      const header = parseHeaderInfo(rows);
+      const r = parseDetailRows(rows, header.isCredit ? -1 : 1);
+      if(r.totalCandidates === 0) return { error: 'This looks like a TCR Americas PDF, but no line items could be read.' };
+      return { type, supplier: SUPPLIER_LABELS.tcr, header, built: buildPeriods(r.unitMonthCat, header.tax), issues: r.issues };
+    }
+    const parsed = parseFortbrandRows(rows);
+    const built = buildFortbrand(parsed);
+    if(!built.unitLineCount) return { error: 'This looks like a Fortbrand PDF, but no unit lines could be read — this layout isn\'t supported yet.' };
+    return { type, supplier: SUPPLIER_LABELS.fortbrand, header: parsed.header, built, issues: [] };
+  }
+
   // ---- TCR Americas: Update Invoice ----
   // Finds an already-registered invoice (registry) by its WD/SINV number, re-reads a TCR PDF
   // with the exact same parser as the import above (so Tax is allocated per unit the same way),
@@ -1437,12 +1458,14 @@
 
   // Opens a PDF-update context for `registry` on the tool with element-id prefix `p`,
   // replacing any context that tool already had open.
-  function tcrUpdateBegin(p, registry, onSaved){
+  // opts.suppliers: which suppliers' PDFs this tool accepts (default TCR only).
+  function tcrUpdateBegin(p, registry, onSaved, opts){
     const slices = getRegistryCoveragePeriods(registry).map(s => ({ from: s.from, to: s.to, unitDetails: (s.unitDetails || []).slice() }));
     const quarterly = !!(registry.period1From || registry.period1To || (Array.isArray(registry.periods) && registry.periods.length > 0));
     _tcrCtx[p] = null;
     tcrUpdateClearPreview(p);
-    const u = { p, registry, slices, quarterly, newSlices: null, newTotal: 0, blockers: [], onSaved };
+    const suppliers = (opts && opts.suppliers) || ['tcr'];
+    const u = { p, registry, slices, quarterly, newSlices: null, newTotal: 0, blockers: [], onSaved, suppliers, supplier: '' };
     _tcrCtx[p] = u;
     return u;
   }
@@ -1673,14 +1696,11 @@
       const lib = await loadPdfJs();
       const pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
       const rows = await extractRows(pdf);
-      if(detectInvoiceType(rows) !== 'tcr'){ status('This isn\'t a TCR Americas invoice PDF.'); return; }
-      const header = parseHeaderInfo(rows);
-      const { unitMonthCat, totalCandidates, issues } = parseDetailRows(rows, header.isCredit ? -1 : 1);
-      if(totalCandidates === 0){ status('No recognizable line items found — this may not be a TCR quarterly usage-detail invoice.'); return; }
-      const built = buildPeriods(unitMonthCat, header.tax);
+      const read = readSupplierPdf(rows, file.name, u.suppliers);
+      if(read.error){ status(read.error + ' Nothing was changed.'); return; }
       if(_tcrCtx[p] !== u) return; // cancelled (or another invoice picked) while reading
-      const result = tcrUpdateBuild(u, header, built, issues);
-      Object.assign(u, { newSlices: result.newSlices, newTotal: result.newTotal, blockers: result.blockers, usePeriods: result.usePeriods, overallFrom: result.overallFrom, overallTo: result.overallTo, category: result.category });
+      const result = tcrUpdateBuild(u, read.header, read.built, read.issues);
+      Object.assign(u, { supplier: read.supplier, newSlices: result.newSlices, newTotal: result.newTotal, blockers: result.blockers, usePeriods: result.usePeriods, overallFrom: result.overallFrom, overallTo: result.overallTo, category: result.category });
       tcrUpdateRenderPreview(u, result);
       status(result.blockers.length ? 'Can\'t save — see the issues below.' : 'Review the updated amounts below, then Save Changes.');
       const saveBtn = tcrEl(p, 'SaveBtn'); if(saveBtn) saveBtn.disabled = result.blockers.length > 0;
@@ -1761,7 +1781,7 @@
       submittedDate: reg.submittedDate || '',
       createdAt: reg.createdAt || '',
       comments: (Array.isArray(reg.comments) ? reg.comments.slice() : []).concat([{
-        text: `Amounts updated from the TCR invoice PDF (TCR Americas — Update Invoice). Total ${formatCurrency(oldTotal.toFixed(2))} → ${formatCurrency(u.newTotal.toFixed(2))}.` + (categoryChanged ? ` Category ${reg.category || '(none)'} → ${category} (Credit Memo).` : '') + (addedUnits.length ? ` Units added: ${addedUnits.join(', ')}.` : ''),
+        text: `Amounts updated from the ${u.supplier || 'TCR Americas'} invoice PDF (${u.p === 'tcrUpdate' ? 'TCR Americas — Update Invoice' : 'Unit ID Correction'}). Total ${formatCurrency(oldTotal.toFixed(2))} → ${formatCurrency(u.newTotal.toFixed(2))}.` + (categoryChanged ? ` Category ${reg.category || '(none)'} → ${category} (Credit Memo).` : '') + (addedUnits.length ? ` Units added: ${addedUnits.join(', ')}.` : ''),
         user: tcrUpdateUserName(),
         timestamp: new Date().toISOString()
       }]),
@@ -1894,7 +1914,6 @@
   // replace mode for the same registry) with the PDF's doc number, invoice date, period(s),
   // units and amounts. Nothing is written until Save Changes; a PDF from any other supplier,
   // or one whose Doc number doesn't match the invoice, leaves the form untouched.
-  const REPLACE_SUPPLIERS = 'TCR Americas, Fortbrand';
   function replaceStatus(msg, kind){
     const el = qs('#invoiceReplaceStatus'); if(!el) return;
     el.textContent = msg || '';
@@ -1917,25 +1936,9 @@
       const pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
       const rows = await extractRows(pdf);
       if(seq !== _replaceReadSeq || form.dataset.replacingRegistry !== regId) return; // superseded or edit closed
-      const type = detectInvoiceType(rows);
-      let header, built, issues = [], supplier;
-      if(type === 'tcr'){
-        supplier = 'TCR Americas';
-        header = parseHeaderInfo(rows);
-        const r = parseDetailRows(rows, header.isCredit ? -1 : 1);
-        if(r.totalCandidates === 0){ replaceStatus('This looks like a TCR Americas PDF, but no line items could be read.' + unchanged, 'error'); return; }
-        built = buildPeriods(r.unitMonthCat, header.tax);
-        issues = r.issues;
-      } else if(type === 'fortbrand'){
-        supplier = 'Fortbrand';
-        const parsed = parseFortbrandRows(rows);
-        header = parsed.header;
-        built = buildFortbrand(parsed);
-        if(!built.unitLineCount){ replaceStatus('This looks like a Fortbrand PDF, but no unit lines could be read — this layout isn\'t supported yet.' + unchanged, 'error'); return; }
-      } else {
-        replaceStatus(`"${file.name}" isn't an invoice from an accepted supplier (${REPLACE_SUPPLIERS}).` + unchanged, 'error');
-        return;
-      }
+      const read = readSupplierPdf(rows, file.name, ['tcr','fortbrand']);
+      if(read.error){ replaceStatus(read.error + unchanged, 'error'); return; }
+      const { type, header, built, issues, supplier } = read;
 
       const u = {
         registry: reg,

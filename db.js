@@ -30,10 +30,20 @@ const INVOICE_TRACKING_FIELD_MAP = {
   unitAmountDetails: 'Unit Amount Details',
   // The binnacle — without this the log only ever lives in the in-memory session and is lost
   // on reload.
-  log: 'Log'
+  log: 'Log',
+  // When this invoice was first added to dispute tracking, and which accrual month was open at
+  // that moment ("YYYY-MM"). The Accruals Deliverable's "Invoices in Dispute" tab lists entries
+  // stamped with the open month as "New Disputes"; once that month closes they fall into the
+  // Carried Over list. Records from before these columns existed have them blank and are
+  // always treated as carried over.
+  disputeAddedDate: 'Dispute Added Date',
+  disputeAccrualMonth: 'Dispute Accrual Month'
 };
 
 const INVOICE_TRACKING_JSON_FIELDS = ['unitsInDispute', 'lease', 'unitAmountDetails', 'log'];
+
+// Task Tracker fields saved as JSON text (see DB.taskToSheetRow / taskFromSheetRow).
+const TASK_JSON_FIELDS = ['relatedInvoices', 'checklist', 'updates'];
 
 // Google Sheets rejects any single cell over 50,000 characters. A registry's per-unit JSON
 // columns grow with unit count — a 77-unit quarterly invoice's "periods" alone is ~60,000 — so
@@ -63,7 +73,28 @@ function _invoiceTrackingFromSheetRow(row){
     if(INVOICE_TRACKING_JSON_FIELDS.indexOf(key) !== -1){ const parsed = DB.parseField(v); rec[key] = Array.isArray(parsed) ? parsed : []; }
     else rec[key] = v !== undefined && v !== null ? String(v) : '';
   });
+  rec.disputeAccrualMonth = _sheetMonthKey(rec.disputeAccrualMonth);
   return rec;
+}
+
+// Google Sheets turns text like "2026-10" into a date (Oct 1) when it's written, which then
+// reads back as "2026-10-01". Month keys ("YYYY-MM") are normalized on read so either form works.
+function _sheetMonthKey(v){
+  const s = String(v === undefined || v === null ? '' : v).trim();
+  const m = /^(\d{4})-(\d{1,2})(?:-\d{1,2})?$/.exec(s);
+  return m ? `${m[1]}-${m[2].padStart(2, '0')}` : s;
+}
+// Text starting with = + - @ is taken by Sheets as a formula (e.g. "- email supplier" becomes
+// #ERROR!). A leading apostrophe stores it as plain text; Sheets returns it without the
+// apostrophe. Real numbers ("-200.00") are left alone so they stay numbers.
+function _sheetSafeText(v){
+  if(typeof v !== 'string' || !/^[=+\-@]/.test(v)) return v;
+  return (v.trim() !== '' && !isNaN(Number(v))) ? v : "'" + v;
+}
+function _sheetSafeRow(row){
+  const out = {};
+  Object.keys(row).forEach(k => { out[k] = _sheetSafeText(row[k]); });
+  return out;
 }
 
 const DB = {
@@ -207,7 +238,7 @@ const DB = {
         showLoadingOverlay('Google Sheets is taking longer than usual to respond — retrying automatically (attempt ' + attempt + ' of ' + attempts + '). Please don\'t refresh.');
       };
       const load = params => DB._getWithRetries(params, 4, 3000, 90000, onRetry);
-      const [registries, units, leases, users, ccCentersRaw, invoiceTrackingRaw, accrualsRaw, manualCoverageRaw, meta] = await Promise.all([
+      const [registries, units, leases, users, ccCentersRaw, invoiceTrackingRaw, accrualsRaw, manualCoverageRaw, meta, tasksRaw, accrualAdjustmentsRaw] = await Promise.all([
         load({ action: 'getAll', sheet: 'invoices' }),
         load({ action: 'getAll', sheet: 'units' }),
         load({ action: 'getAll', sheet: 'leases' }),
@@ -244,7 +275,20 @@ const DB = {
           manualCoverageLoadFailed = true;
           return [];
         }),
-        load({ action: 'getMeta' })
+        load({ action: 'getMeta' }),
+        // Task Tracker (tasks.js). Guarded like the other newer sheets: if the "Tasks" tab
+        // doesn't exist yet the app still loads, just with no tasks.
+        load({ action: 'getAll', sheet: 'Tasks' }).catch(e => {
+          console.warn('Tasks sheet failed to load (falling back to empty) — verify the tab is named exactly "Tasks":', e.message);
+          return [];
+        }),
+        // Developer-only emergency amount adjustments for the Accruals table/deliverable (see
+        // "Emergency accrual adjustments" in app.js). Never read by the coverage/Missing
+        // Periods/close-month logic. Guarded: a missing tab just means no adjustments.
+        load({ action: 'getAll', sheet: 'Accrual Adjustments' }).catch(e => {
+          console.warn('Accrual Adjustments sheet failed to load (falling back to empty) — verify the tab is named exactly "Accrual Adjustments":', e.message);
+          return [];
+        })
       ]);
 
       const parsedRegistries = registries.map(r => ({
@@ -310,6 +354,7 @@ const DB = {
           statusHistory: (()=>{ const v = DB.parseField(u.statusHistory); return Array.isArray(v) ? v : []; })(),
           comments: DB.parseField(u.comments) || [],
           overviewComments: DB.parseField(u.overviewComments) || [],
+          changeLog: (()=>{ const v = DB.parseField(u.changeLog); return Array.isArray(v) ? v : []; })(),
           manualCoverageDates: ownCoverage.map(r => r.date),
           manualCoverageRowIds: ownCoverage.reduce((acc, r) => { acc[r.date] = r.id; return acc; }, {}),
           createdAt: String(u.createdAt || '')
@@ -417,6 +462,8 @@ const DB = {
         ccCenters: parsedCCCenters,
         invoiceTracking: parsedInvoiceTracking,
         accruals: parsedAccruals,
+        tasks: (Array.isArray(tasksRaw) ? tasksRaw : []).map(DB.taskFromSheetRow).filter(t => t.id),
+        accrualAdjustments: (Array.isArray(accrualAdjustmentsRaw) ? accrualAdjustmentsRaw : []).map(DB.accrualAdjustmentFromRow).filter(a => a.id),
         comments: {},
         meta: sanitizedMeta,
         manualCoverageLoadFailed
@@ -536,7 +583,9 @@ const DB = {
       ...record,
       statusHistory: Array.isArray(record.statusHistory) ? JSON.stringify(record.statusHistory) : (record.statusHistory || '[]'),
       comments: Array.isArray(record.comments) ? JSON.stringify(record.comments) : (record.comments || '[]'),
-      overviewComments: Array.isArray(record.overviewComments) ? JSON.stringify(record.overviewComments) : (record.overviewComments || '[]')
+      overviewComments: Array.isArray(record.overviewComments) ? JSON.stringify(record.overviewComments) : (record.overviewComments || '[]'),
+      // Unit change log (see appendUnitChangeLog in app.js).
+      changeLog: Array.isArray(record.changeLog) ? JSON.stringify(record.changeLog) : (record.changeLog || '[]')
     };
     // Manual coverage now lives entirely in its own "Manual Coverage" sheet (see
     // bulkSaveManualCoverage/bulkDeleteManualCoverage) — never write it back onto the units row here,
@@ -552,7 +601,9 @@ const DB = {
       ...record,
       statusHistory: Array.isArray(record.statusHistory) ? JSON.stringify(record.statusHistory) : (record.statusHistory || '[]'),
       comments: Array.isArray(record.comments) ? JSON.stringify(record.comments) : (record.comments || '[]'),
-      overviewComments: Array.isArray(record.overviewComments) ? JSON.stringify(record.overviewComments) : (record.overviewComments || '[]')
+      overviewComments: Array.isArray(record.overviewComments) ? JSON.stringify(record.overviewComments) : (record.overviewComments || '[]'),
+      // Unit change log (see appendUnitChangeLog in app.js).
+      changeLog: Array.isArray(record.changeLog) ? JSON.stringify(record.changeLog) : (record.changeLog || '[]')
     };
     delete data.manualCoverageDates;
     delete data.manualCoverageRowIds;
@@ -613,6 +664,49 @@ const DB = {
 
   async deleteInvoiceTracking(id) {
     return DB.post({ action: 'delete', sheet: 'Invoice Tracking', id });
+  },
+
+  // --- Task Tracker ("Tasks" sheet) ---
+  // relatedInvoices / checklist / updates are arrays stored as JSON text in one cell each.
+  taskToSheetRow(task) {
+    const row = Object.assign({}, task);
+    TASK_JSON_FIELDS.forEach(f => { row[f] = JSON.stringify(Array.isArray(task[f]) ? task[f] : []); });
+    return _sheetSafeRow(row);
+  },
+  taskFromSheetRow(row) {
+    const t = {};
+    Object.keys(row || {}).forEach(k => { if(k) t[k] = String(row[k] === undefined || row[k] === null ? '' : row[k]); });
+    TASK_JSON_FIELDS.forEach(f => { const v = DB.parseField(row ? row[f] : ''); t[f] = Array.isArray(v) ? v : []; });
+    return t;
+  },
+  async getTasks() {
+    const rows = await DB.get({ action: 'getAll', sheet: 'Tasks' });
+    return (Array.isArray(rows) ? rows : []).map(DB.taskFromSheetRow).filter(t => t.id);
+  },
+  async saveTask(task) {
+    return DB.post({ action: 'save', sheet: 'Tasks', data: DB.taskToSheetRow(task) });
+  },
+  async updateTask(task) {
+    return DB.post({ action: 'update', sheet: 'Tasks', id: task.id, data: DB.taskToSheetRow(task) });
+  },
+  async deleteTask(id) {
+    return DB.post({ action: 'delete', sheet: 'Tasks', id });
+  },
+
+  // --- Emergency accrual adjustments ("Accrual Adjustments" sheet) ---
+  // Plain text columns only. Rows are never deleted — a removed adjustment is "voided" so the
+  // sheet keeps a full audit trail of every emergency change.
+  accrualAdjustmentFromRow(row) {
+    const a = {};
+    Object.keys(row || {}).forEach(k => { if(k) a[k] = String(row[k] === undefined || row[k] === null ? '' : row[k]); });
+    a.month = _sheetMonthKey(a.month);
+    return a;
+  },
+  async saveAccrualAdjustment(adj) {
+    return DB.post({ action: 'save', sheet: 'Accrual Adjustments', data: _sheetSafeRow(adj) });
+  },
+  async updateAccrualAdjustment(adj) {
+    return DB.post({ action: 'update', sheet: 'Accrual Adjustments', id: adj.id, data: _sheetSafeRow(adj) });
   },
 
   async updateAccrual(record) {

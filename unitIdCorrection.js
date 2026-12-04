@@ -210,13 +210,13 @@
     _search.selectedId = r.id;
     renderList();
     renderDetailInfo(r);
-    // Same PDF-replace flow as TCR Update Invoice; on save, refresh this tool in place.
+    // Same PDF-replace flow as TCR Update Invoice (TCR or Fortbrand PDFs); on save, refresh this tool in place.
     window.TcrInvoiceUpdater.begin(P, r, (reg, newTotal) => {
       const unitId = _search ? _search.unitId : '';
       search(unitId, `✓ ${reg.wdNumber} updated from its PDF — new total ${formatCurrency(newTotal.toFixed(2))}.`);
       const again = _search && _search.registries.find(x => x === reg);
       if(again) openDetail(again);
-    });
+    }, { suppliers: ['tcr', 'fortbrand'] });
     const detail = el('Detail'); if(detail){ detail.style.display = 'block'; detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
   }
 
@@ -415,14 +415,18 @@
     // Unit ID changes. If this fails nothing else is touched.
     for(const unit of oldUnits){
       progress('Unit Control', `renaming ${unit.unitId || oldId} → ${newId}${unit.lease ? ' (lease ' + unit.lease + ')' : ''}…`);
+      const renamedAt = new Date().toISOString();
       const updated = Object.assign({}, unit, {
         unitId: newId,
         comments: (Array.isArray(unit.comments) ? unit.comments.slice() : []).concat([{
           text: `Unit ID changed ${unit.unitId || oldId} → ${newId} (Unit ID Correction — assets team serial number).`,
           user: userName(),
-          timestamp: new Date().toISOString()
+          timestamp: renamedAt
         }])
       });
+      // Same timestamp as the comment above, so the Accruals Deliverable's Unit Changes tab
+      // doesn't count this rename twice (it also reads renames from older comments).
+      if(typeof appendUnitChangeLog === 'function') appendUnitChangeLog(updated, unit, { timestamp: renamedAt, source: 'Unit ID Correction' });
       try{
         await withRetry(() => DB.updateUnit(updated));
       }catch(e){
@@ -435,7 +439,7 @@
           (oldUnits.indexOf(unit) > 0 ? 'Some of its unit records were already renamed; press Apply again to finish.' : 'Nothing was changed.'));
         return;
       }
-      Object.assign(unit, { unitId: newId, comments: updated.comments });
+      Object.assign(unit, { unitId: newId, comments: updated.comments, changeLog: updated.changeLog });
       advance();
     }
 

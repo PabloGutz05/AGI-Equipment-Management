@@ -443,3 +443,81 @@ button.lease-more-btn:hover, button.lease-more-btn[title]:hover{
 
 
 
+
+/* ---------- Task Tracker (tasks.js) ---------- */
+.tk-summary{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+button.tk-stat{flex:1 1 140px;color:#111;border:1px solid #e6e9ee;border-radius:10px;background:#fff;padding:10px 14px;cursor:pointer;text-align:left;font:inherit}
+.tk-stat:hover{border-color:#0b74de}
+.tk-stat.active{border-color:#0b74de;box-shadow:0 0 0 2px #0b74de33}
+.tk-stat-num{font-size:22px;font-weight:700;color:#111}
+.tk-stat-label{font-size:12px;color:#6b7280;font-weight:600}
+.tk-stat.warn .tk-stat-num{color:#dc2626}
+.tk-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.tk-toolbar select,.tk-toolbar input{padding:6px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;background:#fff}
+.tk-search{min-width:220px;flex:0 1 280px}
+button.tk-btn{padding:6px 12px;border-radius:6px;font-weight:700;font-size:12px;cursor:pointer}
+button.tk-btn-outline{border:1px solid #0b74de;background:#fff;color:#0b74de}
+button.tk-btn-danger{border:1px solid #dc2626;background:#fff;color:#dc2626}
+button.tk-icon-btn{background:#f3f4f6;border:1px solid #ddd;color:#374151;width:28px;height:28px;border-radius:6px;cursor:pointer;font-size:14px}
+.tk-view-toggle{display:inline-flex;border:1px solid #d1d5db;border-radius:6px;overflow:hidden}
+.tk-view-toggle button{border:0;background:#fff;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;color:#374151}
+.tk-view-toggle button.active{background:#0b74de;color:#fff}
+.tk-table{width:100%;border-collapse:collapse;font-size:13px}
+.tk-table th{text-align:left;padding:8px;border-bottom:2px solid #e6e9ee;color:#374151;white-space:nowrap;cursor:pointer;user-select:none}
+.tk-table td{padding:8px;border-bottom:1px solid #f0f2f5;vertical-align:top}
+.tk-table tbody tr{cursor:pointer}
+.tk-table tbody tr:hover{background:#f5f9ff}
+.tk-table tr.tk-done td{color:#9ca3af}
+.tk-table tr.tk-done .tk-title-cell{text-decoration:line-through}
+.tk-title-cell{font-weight:600;color:#111}
+.tk-sub{font-size:12px;color:#6b7280;font-weight:400;margin-top:2px}
+.tk-pill{display:inline-block;font-size:11px;font-weight:700;border-radius:10px;padding:2px 8px;white-space:nowrap;border:1px solid transparent}
+.tk-p-Urgent{background:#fee2e2;color:#991b1b;border-color:#fecaca}
+.tk-p-High{background:#ffedd5;color:#9a3412;border-color:#fed7aa}
+.tk-p-Medium{background:#e0f2fe;color:#075985;border-color:#bae6fd}
+.tk-p-Low{background:#f3f4f6;color:#4b5563;border-color:#e5e7eb}
+.tk-s-ToDo{background:#f3f4f6;color:#374151}
+.tk-s-InProgress{background:#dbeafe;color:#1e40af}
+.tk-s-Waiting{background:#fef3c7;color:#92400e}
+.tk-s-Done{background:#dcfce7;color:#166534}
+.tk-s-Cancelled{background:#f3f4f6;color:#9ca3af;text-decoration:line-through}
+.tk-overdue{color:#dc2626;font-weight:700}
+.tk-duesoon{color:#b45309;font-weight:700}
+button.tk-check-btn{border:1px solid #d1d5db;background:#fff;border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:12px;line-height:1;color:#16a34a}
+button.tk-check-btn:hover{background:#dcfce7 !important;border-color:#16a34a;color:#16a34a !important}
+.tk-empty{padding:24px;text-align:center;color:#6b7280;font-size:13px}
+.tk-board{display:grid;grid-template-columns:repeat(4,minmax(200px,1fr));gap:10px;overflow-x:auto;padding-bottom:12px}
+.tk-col{background:#f3f5f8;border-radius:10px;padding:8px;min-height:160px}
+.tk-col.drag-over{outline:2px dashed #0b74de;background:#eaf3fd}
+.tk-col-head{display:flex;justify-content:space-between;font-weight:700;font-size:13px;color:#374151;padding:4px 4px 8px}
+.tk-card{background:#fff;border:1px solid #e6e9ee;border-radius:8px;padding:8px 10px;margin-bottom:8px;cursor:grab;font-size:13px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.tk-card:hover{border-color:#0b74de}
+.tk-card.dragging{opacity:.5}
+.tk-card-meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:11px;color:#6b7280}
+.tk-modal{max-width:860px !important;width:95% !important;max-height:90vh !important}
+.tk-modal-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
+.tk-field{display:flex;flex-direction:column;gap:4px;margin-bottom:12px;flex:1 1 150px;min-width:0}
+.tk-field > span{font-weight:600;font-size:13px}
+.tk-field input,.tk-field select,.tk-field textarea,#tkChecklistInput,#tkUpdateInput{padding:7px 8px;border:1px solid #d1d5db;border-radius:6px;font-family:inherit;font-size:13px;background:#fff}
+.tk-field textarea,#tkUpdateInput{resize:vertical}
+.tk-row{display:flex;gap:10px;flex-wrap:wrap}
+.tk-invoice-search{position:relative}
+.tk-invoice-search input{width:100%}
+.tk-invoice-results{position:absolute;left:0;right:0;top:100%;z-index:30;background:#fff;border:1px solid #d1d5db;border-radius:6px;box-shadow:0 6px 16px rgba(0,0,0,.1);max-height:260px;overflow:auto}
+.tk-invoice-result{padding:7px 10px;cursor:pointer;font-size:13px;border-bottom:1px solid #f0f2f5}
+.tk-invoice-result:hover,.tk-invoice-result.hl{background:#eaf3fd}
+.tk-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.tk-chip{display:inline-flex;align-items:center;gap:6px;background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;border-radius:14px;padding:3px 6px 3px 10px;font-size:12px;font-weight:600}
+.tk-chip button[title]{border:0;background:transparent;color:#6366f1;cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
+.tk-check-item{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px}
+.tk-check-item.done span{text-decoration:line-through;color:#9ca3af}
+.tk-check-item span{flex:1}
+.tk-check-item button[title]{border:0;background:transparent;color:#9ca3af;cursor:pointer;font-size:15px}
+.tk-modal-actions{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin:4px 0 14px;padding-bottom:14px;border-bottom:1px solid #e6e9ee}
+.tk-updates-list{margin-top:8px;display:flex;flex-direction:column;gap:8px}
+.tk-update{border:1px solid #e6e9ee;border-left:3px solid #0b74de;border-radius:6px;padding:8px 10px;background:#fff;font-size:13px}
+.tk-update.auto{border-left-color:#d1d5db;background:#fafbfc;color:#6b7280;font-size:12px}
+.tk-update-head{font-size:11px;color:#6b7280;margin-bottom:3px;display:flex;justify-content:space-between;gap:8px}
+.tk-update-body{white-space:pre-wrap;word-break:break-word}
+.tk-update-head button[title]{border:0;background:transparent;color:#9ca3af;cursor:pointer;font-size:11px}
+@media (max-width:900px){.tk-board{grid-template-columns:repeat(4,220px)}}

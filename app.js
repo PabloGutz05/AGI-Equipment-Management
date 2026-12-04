@@ -3731,6 +3731,17 @@ function renderRegistries(keepOpenRegistryId){
       rightInfo.appendChild(disputeBadge);
     }
 
+    // Open Task Tracker tasks that list this invoice under Related Invoices (tasks.js).
+    const openTasks = window.TaskTracker ? window.TaskTracker.openTasksForRegistry(r) : [];
+    if(openTasks.length > 0){
+      const taskBadge = document.createElement('span');
+      taskBadge.textContent = '📋 Task' + (openTasks.length > 1 ? 's (' + openTasks.length + ')' : '');
+      taskBadge.title = 'Open task(s): ' + openTasks.map(t => t.title).join(' | ') + ' — click to open';
+      taskBadge.style.cssText = 'font-size:11px;font-weight:700;color:#1e40af;background:#dbeafe;border:1px solid #bfdbfe;border-radius:10px;padding:2px 8px;cursor:pointer;';
+      taskBadge.addEventListener('click', (ev) => { ev.stopPropagation(); window.TaskTracker.openTask(openTasks[0].id, openTasks); });
+      rightInfo.appendChild(taskBadge);
+    }
+
     rightInfo.appendChild(amountInfo);
     rightInfo.appendChild(menuContainer);
     
@@ -5521,6 +5532,7 @@ function startAutoRefresh(){
             statusHistory: DB.parseField(u.statusHistory) || [],
             comments: DB.parseField(u.comments) || [],
             overviewComments: DB.parseField(u.overviewComments) || [],
+            changeLog: (() => { const v = DB.parseField(u.changeLog); return Array.isArray(v) ? v : []; })(),
             manualCoverageDates: ownCoverage.map(r => r.date),
             manualCoverageRowIds: ownCoverage.reduce((acc, r) => { acc[r.date] = r.id; return acc; }, {})
           };
@@ -5542,6 +5554,7 @@ function startAutoRefresh(){
             statusHistory: DB.parseField(u.statusHistory) || [],
             comments: DB.parseField(u.comments) || [],
             overviewComments: DB.parseField(u.overviewComments) || [],
+            changeLog: (() => { const v = DB.parseField(u.changeLog); return Array.isArray(v) ? v : []; })(),
             manualCoverageDates: existing ? existing.manualCoverageDates : [],
             manualCoverageRowIds: existing ? existing.manualCoverageRowIds : {}
           };
@@ -5981,7 +5994,7 @@ function renderCCControl(){
   qs('#ccCancelBtn').addEventListener('click', () => clearCCForm());
 })();
 
-function renderAll(){ renderOverview(); renderInvoices(); renderRegistries(); renderUnits(); renderLeases(); renderUsers(); renderUnitOverview(); renderLeaseOverview(); renderReport(); renderCCControl(); if(typeof renderInvoiceTrackingTable === 'function') renderInvoiceTrackingTable(); }
+function renderAll(){ renderOverview(); renderInvoices(); renderRegistries(); renderUnits(); renderLeases(); renderUsers(); renderUnitOverview(); renderLeaseOverview(); renderReport(); renderCCControl(); if(typeof renderInvoiceTrackingTable === 'function') renderInvoiceTrackingTable(); if(window.TaskTracker) window.TaskTracker.render(); }
 
 // Helper function to format date from YYYY-MM-DD to MM/DD/YYYY
 function formatDateToUS(dateStr){
@@ -11341,6 +11354,7 @@ if(unitEditSaveBtn){
     
     // Get lease info
     const lease = state.leases.find(l => (l.leaseNumber === newLeaseValue) || (l.id === newLeaseValue));
+    const beforeEdit = Object.assign({}, unit);
     
     // Update unit fields — only update editable fields, NEVER touch status/statusHistory
     unit.lease = newLeaseValue;
@@ -11360,6 +11374,7 @@ if(unitEditSaveBtn){
     unit.description = qs('#editUnitDesc').value.trim();
     unit.notes = qs('#editUnitNotes').value.trim();
     // NOTE: status is intentionally NOT updated here — use the Disable/Enable button instead
+    appendUnitChangeLog(unit, beforeEdit, { source: 'Unit Control' });
 
     // Save to Google Sheets immediately
     DB.updateUnit(unit).catch(e => console.error('Unit edit save error:', e));
@@ -11717,7 +11732,10 @@ function handleUnitStatusChange(unitId){
       status: unit.status,
       date: selectedDate,
       changedBy: currentUser,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
+      // Accrual month open when this was recorded — places it in "this month" vs. "prior
+      // months" on the Accruals Deliverable's Disabled Units tab.
+      accrualMonth: getAccrualsOpenMonthKey()
     });
     
     console.log('After:', {unitId: unit.unitId, status: unit.status, historyLength: unit.statusHistory.length});
@@ -12818,6 +12836,226 @@ function getAccrualsOpenMonthYear(){
   const year = Number(state.meta.accrualsOpenYear) || 2026;
   return { month, year };
 }
+// "YYYY-MM" of the accrual month currently open — stamped on dispute entries, status changes
+// and unit change-log entries so the Accruals Deliverable can split "this month" from earlier.
+function getAccrualsOpenMonthKey(){
+  const { month, year } = getAccrualsOpenMonthYear();
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+// Unit change log — one entry per edited field: { field, label, from, to, timestamp, user,
+// accrualMonth, source }. Stored as a JSON column on the units sheet; feeds the Accruals
+// Deliverable's "Unit Changes" tab. Tolerates the raw JSON string a background refresh leaves.
+const UNIT_TRACKED_FIELDS = [['unitId', 'Unit ID'], ['lease', 'Lease'], ['costCenter', 'Cost Center'], ['spendCategory', 'Spend Category'], ['monthly', 'Monthly Payment'], ['company', 'AGI Company'], ['supplier', 'Supplier']];
+function getUnitChangeLog(unit){
+  const v = unit && unit.changeLog;
+  if(Array.isArray(v)) return v;
+  const parsed = (typeof v === 'string' && v.trim()) ? DB.parseField(v) : null;
+  return Array.isArray(parsed) ? parsed : [];
+}
+// Compares `unit` (already updated) with the `before` snapshot and appends an entry for each
+// tracked field that differs. Returns the new entries.
+function appendUnitChangeLog(unit, before, opts){
+  opts = opts || {};
+  const same = (k, x, y) => k === 'monthly'
+    ? (parseCurrency(x) || 0) === (parseCurrency(y) || 0)
+    : String(x || '').trim() === String(y || '').trim();
+  const timestamp = opts.timestamp || new Date().toISOString();
+  const user = getCurrentUserDisplayName();
+  const accrualMonth = getAccrualsOpenMonthKey();
+  const entries = UNIT_TRACKED_FIELDS.filter(([k]) => !same(k, before[k], unit[k])).map(([k, label]) => ({
+    field: k, label, from: String(before[k] || ''), to: String(unit[k] || ''), timestamp, user, accrualMonth, source: opts.source || ''
+  }));
+  if(entries.length) unit.changeLog = getUnitChangeLog(unit).concat(entries);
+  else if(typeof unit.changeLog === 'string') unit.changeLog = getUnitChangeLog(unit);
+  return entries;
+}
+
+// ---------- Month Review (Accruals) ----------
+// Every unit disabled, every cost center change and every Unit ID change recorded while the
+// accrual month is open must carry a comment before that month can be closed. The comment is
+// saved as an ordinary unit comment (unit.comments — the same list Unit Control shows), tagged
+// with accrualReview.key so it's tied to the exact change it explains; the Accruals Deliverable
+// reads it back from there for its Disabled Units / Unit Changes tabs.
+function parseArrayField(v){
+  if(Array.isArray(v)) return v;
+  const parsed = (typeof v === 'string' && v.trim()) ? DB.parseField(v) : null;
+  return Array.isArray(parsed) ? parsed : [];
+}
+function isoToLocalMonthKey(iso){
+  if(/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return String(iso).slice(0, 7);
+  const d = iso ? new Date(iso) : null;
+  return (d && !isNaN(d)) ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` : '';
+}
+// Disabled entries of a unit's status history, oldest first (a legacy unit with only
+// status/disabledDate gets one synthesized entry).
+function getUnitDisableEvents(u){
+  const ev = parseArrayField(u.statusHistory).filter(h => h && h.status === 'Disabled' && h.date);
+  if(!ev.length && (u.status || '') === 'Disabled' && u.disabledDate) ev.push({ status: 'Disabled', date: u.disabledDate });
+  return ev.sort((x, y) => String(x.date).localeCompare(String(y.date)) || String(x.timestamp || '').localeCompare(String(y.timestamp || '')));
+}
+// Accrual month a disable belongs to: stamped when recorded; older entries use the effective date.
+// Status history saves the login username (changedBy); show it as "First Last" like the rest
+// of the review (Unit ID changes already store the full name). Unknown values pass through.
+function userFullNameFor(value){
+  const v = (value || '').toString().trim();
+  if(!v || v === 'Master') return v;
+  const u = (state.users || []).find(x => (x.username || '').toLowerCase() === v.toLowerCase());
+  return u ? (((u.firstName || '') + ' ' + (u.lastName || '')).trim() || u.username) : v;
+}
+function disableEventMonth(h){ return h.accrualMonth || String(h.date || '').slice(0, 7); }
+const UNIT_RENAME_COMMENT_RE = /^Unit ID changed (.+?) → (.+?) \(Unit ID Correction/;
+// changeLog entries plus Unit ID Correction renames made before the change log existed
+// (recovered from the comment that tool leaves; same timestamp = same rename, counted once).
+function getUnitChangeEntries(u){
+  const log = getUnitChangeLog(u);
+  const out = log.slice();
+  parseArrayField(u.comments).forEach(c => {
+    const m = c && UNIT_RENAME_COMMENT_RE.exec(c.text || '');
+    if(!m || log.some(e => e.field === 'unitId' && e.timestamp === c.timestamp)) return;
+    out.push({ field: 'unitId', label: 'Unit ID', from: m[1], to: m[2], timestamp: c.timestamp, user: c.user || c.userName || '', source: 'Unit ID Correction' });
+  });
+  return out;
+}
+function changeEntryMonth(e){ return e.accrualMonth || isoToLocalMonthKey(e.timestamp); }
+function disableReviewKey(u, h){ return ['disabled', u.id, h.date, h.timestamp || ''].join('|'); }
+function changeReviewKey(u, e){ return ['change', u.id, e.field, e.timestamp || ''].join('|'); }
+function getAccrualReviewComments(u, key){
+  return parseArrayField(u.comments).filter(c => c && c.accrualReview && c.accrualReview.key === key);
+}
+function accrualReviewCommentText(u, key){
+  return getAccrualReviewComments(u, key).map(c => c.accrualReview.note || c.text || '').filter(Boolean).join('\n');
+}
+// The month's review list: [{ key, type, typeLabel, unit, date, detail, by, comments, done }].
+function getAccrualReviewItems(monthKey){
+  monthKey = monthKey || getAccrualsOpenMonthKey();
+  const items = [];
+  (state.units || []).forEach(u => {
+    const disables = getUnitDisableEvents(u).filter(h => disableEventMonth(h) === monthKey);
+    if(disables.length){
+      const h = disables[disables.length - 1];
+      const returned = (u.status || '') !== 'Disabled' && u.enabledDate ? ` — returned ${formatDate(u.enabledDate)}` : '';
+      items.push({ key: disableReviewKey(u, h), type: 'disabled', typeLabel: 'Unit Disabled', unit: u, date: h.date,
+        detail: `Disabled ${formatDate(h.date)}${returned}`, by: h.changedBy === 'System' ? '' : userFullNameFor(h.changedBy) });
+    }
+    getUnitChangeEntries(u).filter(e => (e.field === 'costCenter' || e.field === 'unitId') && changeEntryMonth(e) === monthKey).forEach(e => {
+      items.push({ key: changeReviewKey(u, e), type: e.field, typeLabel: e.field === 'unitId' ? 'Unit ID Changed' : 'Cost Center Changed', unit: u,
+        date: (e.timestamp || '').slice(0, 10), timestamp: e.timestamp, detail: `${e.from || '(none)'} → ${e.to || '(none)'}`, by: e.user || '' });
+    });
+  });
+  items.forEach(i => { i.comments = getAccrualReviewComments(i.unit, i.key); i.done = i.comments.length > 0; });
+  const order = { disabled: 0, costCenter: 1, unitId: 2 };
+  return items.sort((a, b) => (a.done - b.done) || (order[a.type] - order[b.type]) || String(a.unit.unitId || '').localeCompare(String(b.unit.unitId || '')));
+}
+
+function updateAccrualsReviewBadge(items){
+  const btn = document.querySelector('.accruals-subtab-btn[data-subtab="review"]');
+  if(!btn) return;
+  const pending = (items || getAccrualReviewItems()).filter(i => !i.done).length;
+  btn.textContent = pending ? `Month Review (${pending} pending)` : 'Month Review';
+}
+
+function renderAccrualsReview(){
+  const wrap = qs('#accrualsReviewTable'); if(!wrap) return;
+  const keepScroll = wrap.scrollTop;
+  // Keep anything typed but not saved yet across re-renders (background refresh repaints this).
+  const drafts = {};
+  let focusedKey = null;
+  wrap.querySelectorAll('textarea[data-review-key]').forEach(t => {
+    if(t.value) drafts[t.dataset.reviewKey] = t.value;
+    if(document.activeElement === t) focusedKey = t.dataset.reviewKey;
+  });
+
+  const { month, year } = getAccrualsOpenMonthYear();
+  const monthTitle = `${accrualMonthName(month)} ${year}`;
+  const items = getAccrualReviewItems();
+  const pending = items.filter(i => !i.done).length;
+  updateAccrualsReviewBadge(items);
+  const monthEl = qs('#accrualsReviewMonth'); if(monthEl) monthEl.textContent = monthTitle;
+  const summary = qs('#accrualsReviewSummary');
+  if(summary){
+    summary.innerHTML = !items.length
+      ? `No disabled units, cost center changes or Unit ID changes recorded for ${escapeHtml(monthTitle)}.`
+      : pending
+        ? `<b style="color:#b91c1c;">${pending} of ${items.length} still need a comment</b> — ${escapeHtml(monthTitle)} can't be closed until every item has one. Comments are saved to the unit's comments in Unit Control.`
+        : `<b style="color:#15803d;">All ${items.length} item(s) commented</b> — ${escapeHtml(monthTitle)} is ready to close.`;
+  }
+  const filter = (qs('#accrualsReviewFilter') || {}).value || 'all';
+  const shown = filter === 'pending' ? items.filter(i => !i.done) : items;
+  if(!shown.length){
+    wrap.innerHTML = `<div class="small-muted" style="padding:16px;text-align:center;">${items.length ? 'Every item has a comment.' : 'Nothing to review this month.'}</div>`;
+    return;
+  }
+  const typeStyle = { disabled: 'background:#fee2e2;color:#991b1b;', costCenter: 'background:#e0f2fe;color:#075985;', unitId: 'background:#ede9fe;color:#5b21b6;' };
+  const th = 'text-align:left;padding:8px;border-bottom:2px solid #e6e9ee;position:sticky;top:0;background:#fff;white-space:nowrap;z-index:1;';
+  const td = 'padding:8px;border-bottom:1px solid #f0f2f5;vertical-align:top;';
+  wrap.innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr>
+      <th style="${th}"></th><th style="${th}">Type</th><th style="${th}">Unit ID</th><th style="${th}">Lease</th><th style="${th}">Cost Center</th>
+      <th style="${th}">Date</th><th style="${th}">Change</th><th style="${th}">Recorded By</th><th style="${th}min-width:320px;">Comment</th></tr></thead><tbody>${
+    shown.map(i => `<tr style="${i.done ? '' : 'background:#fff7f7;'}">
+      <td style="${td}white-space:nowrap;">${i.done ? '<span style="color:#15803d;font-weight:700;">✔</span>' : '<span style="color:#b91c1c;font-weight:700;" title="Needs a comment">●</span>'}</td>
+      <td style="${td}"><span style="${typeStyle[i.type] || ''}font-size:11px;font-weight:700;border-radius:10px;padding:2px 8px;white-space:nowrap;">${escapeHtml(i.typeLabel)}</span></td>
+      <td style="${td}font-weight:600;">${escapeHtml(i.unit.unitId || '')}</td>
+      <td style="${td}">${escapeHtml(i.unit.lease || '')}</td>
+      <td style="${td}">${escapeHtml(i.unit.costCenter || '')}</td>
+      <td style="${td}white-space:nowrap;">${escapeHtml(formatDate(i.date))}</td>
+      <td style="${td}">${escapeHtml(i.detail)}</td>
+      <td style="${td}">${escapeHtml(i.by)}</td>
+      <td style="${td}">
+        ${i.comments.map(c => `<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:6px 8px;margin-bottom:6px;">
+          <div style="white-space:pre-wrap;">${escapeHtml(c.accrualReview.note || c.text || '')}</div>
+          <div class="small-muted" style="font-size:11px;margin-top:2px;">${escapeHtml(c.userName || c.user || '')} · ${escapeHtml(new Date(c.timestamp).toLocaleString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' }))}</div></div>`).join('')}
+        <div style="display:flex;gap:6px;align-items:flex-start;">
+          <textarea data-review-key="${escapeHtml(i.key)}" rows="2" placeholder="${i.done ? 'Add another comment (optional)' : 'Why? e.g. returned to supplier, moved to Monterrey CC…'}" style="flex:1;padding:6px 8px;border:1px solid ${i.done ? '#d1d5db' : '#fca5a5'};border-radius:6px;font-family:inherit;font-size:13px;resize:vertical;"></textarea>
+          <button type="button" class="btn-primary" data-review-save="${escapeHtml(i.key)}" style="padding:6px 10px;font-size:12px;font-weight:700;white-space:nowrap;">Save</button>
+        </div>
+      </td></tr>`).join('')
+  }</tbody></table>`;
+
+  wrap.scrollTop = keepScroll;
+  wrap.querySelectorAll('textarea[data-review-key]').forEach(t => {
+    if(drafts[t.dataset.reviewKey]) t.value = drafts[t.dataset.reviewKey];
+    if(focusedKey && t.dataset.reviewKey === focusedKey) t.focus();
+    t.addEventListener('keydown', e => { if(e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); saveAccrualReviewComment(t.dataset.reviewKey, t); } });
+  });
+  wrap.querySelectorAll('[data-review-save]').forEach(btn => btn.addEventListener('click', () => {
+    const t = Array.from(wrap.querySelectorAll('textarea[data-review-key]')).find(x => x.dataset.reviewKey === btn.dataset.reviewSave);
+    saveAccrualReviewComment(btn.dataset.reviewSave, t, btn);
+  }));
+}
+
+// Saves the comment onto the unit (unit.comments, the Unit Control comment list) and writes the
+// unit row; memory only changes once Google Sheets confirms.
+async function saveAccrualReviewComment(key, textarea, btn){
+  const note = ((textarea && textarea.value) || '').trim();
+  if(!note){ alert('Type a comment first.'); if(textarea) textarea.focus(); return; }
+  const item = getAccrualReviewItems().find(i => i.key === key);
+  if(!item){ alert('This item is no longer in the Month Review list (the unit may have changed). The list has been refreshed.'); renderAccrualsReview(); return; }
+  const unit = (state.units || []).find(u => u.id === item.unit.id);
+  if(!unit){ alert('Unit not found.'); return; }
+  const { month, year } = getAccrualsOpenMonthYear();
+  const comment = {
+    text: `Accruals review (${accrualMonthName(month)} ${year}) — ${item.typeLabel}: ${item.detail}\n${note}`,
+    userName: getCurrentUserDisplayName(),
+    timestamp: new Date().toISOString(),
+    accrualReview: { key, month: getAccrualsOpenMonthKey(), type: item.type, note }
+  };
+  const updated = Object.assign({}, unit, { comments: parseArrayField(unit.comments).concat([comment]) });
+  if(btn){ btn.disabled = true; btn.textContent = 'Saving…'; }
+  try{
+    await DB.updateUnit(updated);
+  }catch(e){
+    if(btn){ btn.disabled = false; btn.textContent = 'Save'; }
+    alert('The comment could not be saved to Google Sheets — nothing was changed.\n\n' + ((e && e.message) || e));
+    return;
+  }
+  unit.comments = updated.comments;
+  if(textarea) textarea.value = '';
+  try{ saveState(); }catch(e){}
+  renderAccrualsReview();
+  try{ renderUnits(); }catch(e){}
+}
+
 function accrualMonthName(month){
   return ['January','February','March','April','May','June','July','August','September','October','November','December'][month - 1] || '';
 }
@@ -13417,14 +13655,20 @@ function switchAccrualsSubTab(tab, forceRecompute){
 
   const missingPanel = qs('#accrualsSubMissing');
   const manualPanel = qs('#accrualsSubManual');
-  if(missingPanel) missingPanel.style.display = tab === 'manual' ? 'none' : '';
+  const reviewPanel = qs('#accrualsSubReview');
+  if(missingPanel) missingPanel.style.display = (tab === 'manual' || tab === 'review') ? 'none' : '';
   if(manualPanel) manualPanel.style.display = tab === 'manual' ? '' : 'none';
+  if(reviewPanel) reviewPanel.style.display = tab === 'review' ? '' : 'none';
 
   document.querySelectorAll('.accruals-subtab-btn').forEach(b => {
     const active = b.dataset.subtab === tab;
     b.style.background = active ? '#0b74de' : '#eef2f7';
     b.style.color = active ? '#fff' : '#374151';
   });
+
+  // Month Review has no coverage panel or Accrue Unit box — just its own list.
+  if(tab === 'review'){ renderAccrualsReview(); return; }
+  try{ updateAccrualsReviewBadge(); }catch(e){}
 
   const panelEl = qs('#accrualsCoveragePanel');
   const targetSlot = qs(tab === 'manual' ? '#accrualsPanelSlotManual' : '#accrualsPanelSlotMissing');
@@ -13436,6 +13680,9 @@ function switchAccrualsSubTab(tab, forceRecompute){
   if(tab === 'manual') renderAccrualsManualPeriods(true);
   else renderAccrualsMissingPeriods(!!forceRecompute);
 }
+
+const accrualsReviewFilterEl = qs('#accrualsReviewFilter');
+if(accrualsReviewFilterEl) accrualsReviewFilterEl.addEventListener('change', renderAccrualsReview);
 
 document.querySelectorAll('.accruals-subtab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -13876,8 +14123,30 @@ function downloadAccrualsDeliverable(){
       currentMonth: split.currentMonthAmount, currentMonthDays: split.currentMonthDays,
       currentMonthPeriodText: split.currentMonthStart ? `${fmtMDY(split.currentMonthStart)} - ${fmtMDY(split.currentMonthEnd)}` : '',
       total: split.totalAmount,
-      comment: (() => { const c = getAccrualComment(r); return c ? c.text : ''; })()
+      comment: (() => {
+        const c = getAccrualComment(r);
+        const notes = [];
+        if(split.periodAdjusted) notes.push(`[Period adjusted ${fmtMDY(split.periodAdjusted.original.periodStart)} - ${fmtMDY(split.periodAdjusted.original.periodEnd)} → ${fmtMDY(split.periodAdjusted.periodStart)} - ${fmtMDY(split.periodAdjusted.periodEnd)}: ${split.periodAdjusted.adj.reason}]`);
+        if(split.override) notes.push(`[Adjusted — calculated Accumulated ${formatCurrency(split.calculated.accumulatedAmount.toFixed(2))}, This Month ${formatCurrency(split.calculated.currentMonthAmount.toFixed(2))}: ${split.override.reason}]`);
+        return [c ? c.text : ''].concat(notes).filter(Boolean).join(' ');
+      })()
     };
+  });
+  // Emergency adjustment rows (developer-only, see getAccrualAdjustmentRows): manual lines of this
+  // month and days carried from earlier adjustments — on whichever tab(s) their amount is nonzero.
+  getAccrualAdjustmentRows(accrualMonthKey(month, year), openRecords).forEach(x => {
+    const why = x.kind === 'line'
+      ? `[Manual adjustment — ${x.adj.createdBy}: ${x.adj.reason}]`
+      : `[Carried from emergency adjustment (${x.label}): ${Array.from(x.sources).map(a => a.reason).join(' / ')}]`;
+    rows.push({
+      unitId: x.unitId, lease: x.lease, supplier: x.supplier, company: x.unitId ? getUnitCompanyText(x.unitId) : '', costCenter: x.costCenter,
+      spendCategory: x.unitId ? getUnitSpendCategoryText(x.unitId) : '', status: x.kind === 'line' ? 'Manual adjustment' : 'Carried adjustment', disabledDate: '',
+      lastWdInvoiceNumber: '', lastInvoicePeriodText: '', lastInvoiceAmount: 0, chargePerDay: x.kind === 'line' ? x.perDay : 0, accrualAmountUsed: 0,
+      accumulated: x.accumulated, accumulatedDays: x.accDays, accumulatedPeriodText: x.accDays ? `${fmtMDY(x.accStart)} - ${fmtMDY(x.accEnd)}` : '',
+      currentMonth: x.currentMonth, currentMonthDays: x.curDays, currentMonthPeriodText: x.curDays ? `${fmtMDY(x.curStart)} - ${fmtMDY(x.curEnd)}` : '',
+      total: x.accumulated + x.currentMonth,
+      comment: why
+    });
   });
 
   const totalAccumulated = rows.reduce((s, r) => s + r.accumulated, 0);
@@ -14058,6 +14327,148 @@ function downloadAccrualsDeliverable(){
   const wsCurrent = buildTabSheet('Current Month Amounts', `${accrualMonthName(month)} ${year}`, 'Current Month', 'Current Month Accrual', 'currentMonth', 'currentMonthPeriodText', 'currentMonthDays', currentRows, totalCurrentMonth);
   XLSX.utils.book_append_sheet(wb, wsCurrent, 'Current Month');
 
+  // --- "This month vs. prior months" tabs ---
+  // Invoices in Dispute, Disabled Units and Unit Changes all share one layout: a section for
+  // what happened while THIS accrual month is open, a section for everything from earlier
+  // months, and a grand total. Entries are placed by the accrual month that was open when they
+  // were recorded (stamped on the record); after "Close Month Accruals" the open month moves
+  // forward, so this month's new entries land in the prior-months section of next month's
+  // report on their own.
+  const openMonthKey = `${year}-${String(month).padStart(2, '0')}`;
+  const monthTitle = `${accrualMonthName(month)} ${year}`;
+  // Local calendar date (MM/DD/YYYY) of an ISO timestamp, and its YYYY-MM month.
+  const fmtStampDate = (iso) => { if(/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return fmtMDY(iso); const d = iso ? new Date(iso) : null; return (d && !isNaN(d)) ? `${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}/${d.getFullYear()}` : ''; };
+
+  // columns: [{ label, wch, money }]; sections: [{ label, rows: [[cell values…]], empty }].
+  // Money columns are summed on every section's total row and the grand total; a tab without
+  // money columns shows the row count instead.
+  function buildSectionedSheet(title, columns, sections, grandLabel){
+    const nCols = columns.length;
+    const moneyIdx = columns.map((c, i) => c.money ? i : -1).filter(i => i !== -1);
+    const labelIdx = moneyIdx.length ? Math.max(0, moneyIdx[0] - 1) : 0;
+    const blank = (st) => Array.from({ length: nCols }, () => cell('', st));
+    const sectionStyle = { font: Object.assign({}, baseFont, { bold: true, sz: 13, color: { rgb: '92400E' } }), fill: { fgColor: { rgb: 'FEF3C7' } } };
+    const footerBorder = { border: { top: { style: 'medium', color: { rgb: '0B74DE' } } } };
+    const mutedItalic = { font: Object.assign({}, baseFont, { italic: true, color: { rgb: '6B7280' } }) };
+    const merges = [{ s: { r: 0, c: 0 }, e: { r: 0, c: nCols - 1 } }];
+    const aoa = [[cell(title, styles.title)].concat(blank(styles.title).slice(1))];
+
+    function totalsRow(label, rows){
+      const row = blank(footerBorder);
+      row[labelIdx] = cell(moneyIdx.length ? label : `${label} ${rows.length}`, mergeStyles(styles.tabTotalLabel, footerBorder, moneyIdx.length ? null : { alignment: { horizontal: 'left' } }));
+      moneyIdx.forEach(i => {
+        const sum = rows.reduce((acc, r) => acc + (Number(r[i]) || 0), 0);
+        row[i] = cell(sum, mergeStyles(styles.tabTotalValue, footerBorder));
+      });
+      return row;
+    }
+
+    sections.forEach(sec => {
+      aoa.push(blank());
+      const sectionRow = blank(sectionStyle);
+      sectionRow[0] = cell(`${sec.label} (${sec.rows.length})`, sectionStyle);
+      merges.push({ s: { r: aoa.length, c: 0 }, e: { r: aoa.length, c: nCols - 1 } });
+      aoa.push(sectionRow);
+      aoa.push(columns.map(c => cell(c.label, styles.header)));
+      if(sec.rows.length === 0){
+        const emptyRow = blank(styles.info);
+        emptyRow[0] = cell(sec.empty, mergeStyles(styles.info, mutedItalic));
+        aoa.push(emptyRow);
+      }
+      sec.rows.forEach((r, idx) => {
+        const zebra = (idx % 2 === 1) ? styles.zebra : null;
+        aoa.push(columns.map((c, i) => c.money
+          ? cell(Number(r[i]) || 0, mergeStyles(styles.money, zebra))
+          : cell(r[i] === undefined || r[i] === null ? '' : String(r[i]), mergeStyles(styles.info, zebra, { alignment: { wrapText: true } }))));
+      });
+      aoa.push(totalsRow(`Total ${sec.label}:`, sec.rows));
+    });
+    aoa.push(blank());
+    aoa.push(totalsRow(grandLabel, [].concat(...sections.map(sec => sec.rows))));
+
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = columns.map(c => ({ wch: c.wch || 16 }));
+    ws['!merges'] = merges;
+    return ws;
+  }
+
+  // Invoices in Dispute — every Invoice Tracking entry; "new" = disputeAccrualMonth stamped
+  // with the open month when the entry was created.
+  {
+    const MONEY_KEYS = ['invoiceAmount', 'amountInDispute', 'amountDue'];
+    const columns = INVOICE_TRACKING_COLUMNS.map(c => ({ label: c.label, wch: (c.key === 'descriptionOfIssue' || c.key === 'request') ? 30 : 16, money: MONEY_KEYS.indexOf(c.key) !== -1 }))
+      .concat([{ label: 'Date Added to Dispute', wch: 18 }]);
+    const toRow = t => INVOICE_TRACKING_COLUMNS.map(col => {
+      if(MONEY_KEYS.indexOf(col.key) !== -1) return parseCurrency(t[col.key]) || 0;
+      let val = col.get ? col.get(t) : (t[col.key] || '');
+      if(col.filterType === 'daterange' && val) val = fmtMDY(val);
+      return val || '';
+    }).concat([fmtStampDate(t.disputeAddedDate)]);
+    const all = (state.invoiceTracking || []).slice()
+      .sort((x, y) => String(x.wdInvoiceNum || '').localeCompare(String(y.wdInvoiceNum || '')));
+    const fresh = all.filter(t => t.disputeAccrualMonth === openMonthKey);
+    const prior = all.filter(t => t.disputeAccrualMonth !== openMonthKey);
+    XLSX.utils.book_append_sheet(wb, buildSectionedSheet(`Invoices in Dispute — ${monthTitle}`, columns, [
+      { label: `New Disputes — ${monthTitle}`, rows: fresh.map(toRow), empty: 'No invoices were added to dispute this month.' },
+      { label: 'Carried Over Disputes (prior months)', rows: prior.map(toRow), empty: 'No disputes carried over from prior months.' }
+    ], `Total All Disputes (${all.length}):`), 'Invoices in Dispute');
+  }
+
+  // Disabled Units — "this month" = a unit with a Disabled status change recorded while this
+  // accrual month was open (see getUnitDisableEvents/disableEventMonth), even if it has since
+  // been re-enabled. "Prior months" = every unit still Disabled whose disable was recorded
+  // earlier. Comment = the Month Review comment(s) saved on the unit for that disable.
+  {
+    const columns = [
+      { label: 'Unit ID', wch: 14 }, { label: 'Lease', wch: 12 }, { label: 'Supplier', wch: 16 }, { label: 'AGI Company', wch: 18 },
+      { label: 'Cost Center', wch: 14 }, { label: 'Spend Category', wch: 18 }, { label: 'Monthly Payment', wch: 16, money: true },
+      { label: 'Current Status', wch: 14 }, { label: 'Disabled Date', wch: 14 }, { label: 'Returned Date', wch: 14 },
+      { label: 'Recorded On', wch: 14 }, { label: 'Recorded By', wch: 16 }, { label: 'Comment', wch: 50 }
+    ];
+    const toRow = (u, h) => [
+      u.unitId, u.lease, u.supplier, u.company, u.costCenter, u.spendCategory, parseCurrency(u.monthly) || 0,
+      u.status || '', fmtMDY(h.date), (u.status || '') !== 'Disabled' && u.enabledDate ? fmtMDY(u.enabledDate) : '',
+      h.changedBy === 'System' ? '' : fmtStampDate(h.timestamp), h.changedBy === 'System' ? '' : userFullNameFor(h.changedBy),
+      accrualReviewCommentText(u, disableReviewKey(u, h))
+    ];
+    const fresh = [], prior = [];
+    (state.units || []).forEach(u => {
+      const ev = getUnitDisableEvents(u);
+      const thisMonth = ev.filter(h => disableEventMonth(h) === openMonthKey);
+      if(thisMonth.length) fresh.push([u, thisMonth[thisMonth.length - 1]]);
+      else if((u.status || '') === 'Disabled' && ev.length) prior.push([u, ev[ev.length - 1]]);
+    });
+    const byDate = (x, y) => String(x[1].date).localeCompare(String(y[1].date)) || String(x[0].unitId || '').localeCompare(String(y[0].unitId || ''));
+    fresh.sort(byDate); prior.sort(byDate);
+    XLSX.utils.book_append_sheet(wb, buildSectionedSheet(`Disabled Units — ${monthTitle}`, columns, [
+      { label: `Disabled This Month — ${monthTitle}`, rows: fresh.map(p => toRow(p[0], p[1])), empty: 'No units were disabled this month.' },
+      { label: 'Disabled in Prior Months (still disabled)', rows: prior.map(p => toRow(p[0], p[1])), empty: 'No units disabled in prior months are still disabled.' }
+    ], `Total All Disabled Units (${fresh.length + prior.length}):`), 'Disabled Units');
+  }
+
+  // Unit Changes — one row per changed field (Unit ID, lease, cost center, monthly payment…)
+  // from getUnitChangeEntries. Comment = the Month Review comment(s) saved on the unit for it.
+  {
+    const entries = [];
+    (state.units || []).forEach(u => getUnitChangeEntries(u).forEach(e => entries.push({ unit: u, e })));
+    const showVal = (e, v) => e.field === 'monthly' && v !== '' && parseCurrency(v) !== null ? formatCurrency(parseCurrency(v).toFixed(2)) : v;
+    const columns = [
+      { label: 'Date Changed', wch: 14 }, { label: 'Unit ID (current)', wch: 16 }, { label: 'Lease', wch: 12 }, { label: 'Supplier', wch: 16 },
+      { label: 'Cost Center', wch: 14 }, { label: 'What Changed', wch: 16 }, { label: 'Previous Value', wch: 22 }, { label: 'New Value', wch: 22 },
+      { label: 'Changed By', wch: 18 }, { label: 'Changed In', wch: 18 }, { label: 'Comment', wch: 50 }
+    ];
+    const toRow = ({ unit, e }) => [fmtStampDate(e.timestamp), unit.unitId, unit.lease, unit.supplier, unit.costCenter,
+      e.label || e.field, showVal(e, e.from || ''), showVal(e, e.to || ''), e.user || '', e.source || '',
+      accrualReviewCommentText(unit, changeReviewKey(unit, e))];
+    entries.sort((x, y) => String(y.e.timestamp || '').localeCompare(String(x.e.timestamp || '')));
+    const fresh = entries.filter(x => changeEntryMonth(x.e) === openMonthKey);
+    const prior = entries.filter(x => changeEntryMonth(x.e) !== openMonthKey);
+    XLSX.utils.book_append_sheet(wb, buildSectionedSheet(`Unit Changes — ${monthTitle}`, columns, [
+      { label: `Changed This Month — ${monthTitle}`, rows: fresh.map(toRow), empty: 'No unit changes were recorded this month.' },
+      { label: 'Changed in Prior Months', rows: prior.map(toRow), empty: 'No unit changes recorded in prior months.' }
+    ], 'Total All Unit Changes:'), 'Unit Changes');
+  }
+
   const fname = `Accruals_Deliverable_${accrualMonthName(month)}_${year}.xlsx`;
   try{ XLSX.writeFile(wb, fname); }catch(e){ alert('Failed to save Excel: ' + (e && e.message || e)); }
 }
@@ -14068,6 +14479,14 @@ function closeAccrualsMonth(){
   // must never be swept into a closed dollar-accrual document — excluded here explicitly.
   const openRecords = (state.accruals || []).filter(a => !a.accrualMonth && !a.accrualYear && !a.notAccruable);
   const monthLabel = `${accrualMonthName(month)} ${year}`;
+  // Every disabled unit / cost center change / Unit ID change of this month must be commented
+  // in Month Review first.
+  const pendingReview = getAccrualReviewItems().filter(i => !i.done);
+  if(pendingReview.length){
+    alert(`${monthLabel} can't be closed yet: ${pendingReview.length} item(s) in Month Review (disabled units, cost center changes, Unit ID changes) still need a comment.\n\nThe Month Review list will open now.`);
+    switchAccrualsSubTab('review');
+    return;
+  }
   const confirmMsg = openRecords.length > 0
     ? `Close ${monthLabel}'s accrual batch? This will lock ${openRecords.length} period(s) as ${monthLabel} — no further edits after this. New accruals will start going to ${accrualMonthName(month === 12 ? 1 : month + 1)} ${month === 12 ? year + 1 : year}.`
     : `Close ${monthLabel} with no periods accrued, and move to ${accrualMonthName(month === 12 ? 1 : month + 1)} ${month === 12 ? year + 1 : year}?`;
@@ -14862,9 +15281,203 @@ function computeAccrualRowChargeEstimate(record){
 // reported for a past month never gets repriced at this month's rate; a day no closed record
 // covers falls back to the record's own current rate. This Month is always this month's days x
 // the record's own rate.
-function buildAccrualBalanceRows(ownRecords, viewMonth, viewYear){
+// ---------- Emergency accrual adjustments (developer-only) ----------
+// For when what was actually delivered for a month differs from what the app calculated (e.g. a
+// month was changed by accounting after it was sent). Stored in their own "Accrual Adjustments"
+// sheet (state.accrualAdjustments) and applied ONLY to the amounts the Accruals table and the
+// deliverable show — coverage, Missing Periods, declared rates, the accrual records themselves and
+// Close Month never read them. Kinds (one month "YYYY-MM" each; voided='true' = ignored, kept for audit):
+//   'override' — replaces a row's Accumulated and/or This Month for that month (blank = keep).
+//   'period'   — the row was reported with a different period (same charge/day), e.g. accounting
+//                accrued from an earlier start date. Days and amounts follow the new period.
+//   'line'     — a manual line: unit, period (ending within that month) and charge/day, for
+//                amounts with no row (e.g. units that weren't required to accrue).
+// Delivered values carry forward: whatever an adjustment reported for a set of days becomes those
+// days' value in every later month ("latest delivered wins"), so a corrected month flows into the
+// next month's Accumulated automatically. A day stops counting once a rental invoice or manual
+// coverage covers it, exactly like a regular accrual. With no adjustments every amount is
+// identical to the regular calculation.
+function accrualMonthKey(month, year){ return `${year}-${String(month).padStart(2, '0')}`; }
+function accrualMonthKeyLabel(key){
+  const p = String(key || '').split('-');
+  return p.length === 2 ? `${accrualMonthName(Number(p[1]))} ${p[0]}` : String(key || '');
+}
+function accrualMonthStartIso(key){ return key + '-01'; }
+function accrualMonthEndIso(key){ const p = key.split('-').map(Number); return dateToIsoStr(new Date(p[0], p[1], 0)); }
+function isoDayCount(a, b){ if(!a || !b || a > b) return 0; return Math.round((isoStrToDate(b) - isoStrToDate(a)) / 86400000) + 1; }
+function isoAddDays(iso, n){ const d = isoStrToDate(iso); d.setDate(d.getDate() + n); return dateToIsoStr(d); }
+const isoMin = (a, b) => (a < b ? a : b), isoMax = (a, b) => (a > b ? a : b);
+function isAccrualsDevUser(){
+  const role = typeof getCurrentUserRole === 'function' ? getCurrentUserRole() : null;
+  return role === 'Developer' || role === 'Master';
+}
+function adjAmount(v){ return (v === '' || v === null || v === undefined) ? null : parseCurrency(v); }
+const accrualAdjUnitKey = (u) => String(u || '').trim().toLowerCase();
+// Latest non-voided adjustment of a kind for one record in one month.
+function latestAccrualAdjustment(kind, recordId, monthKey){
+  let found = null;
+  (state.accrualAdjustments || []).forEach(a => {
+    if(a.kind !== kind || a.voided === 'true' || a.recordId !== recordId || a.month !== monthKey) return;
+    if(!found || String(a.createdAt) > String(found.createdAt)) found = a;
+  });
+  return found;
+}
+function getAccrualOverride(recordId, monthKey){ return latestAccrualAdjustment('override', recordId, monthKey); }
+function getAccrualPeriodAdjustment(recordId, monthKey){ return latestAccrualAdjustment('period', recordId, monthKey); }
+// The record as reported in monthKey — a copy with the adjusted period when there's a period change.
+function accrualRecordAsReported(r, monthKey){
+  const p = getAccrualPeriodAdjustment(r.id, monthKey);
+  if(!p) return { rec: r, periodAdj: null };
+  return { rec: Object.assign({}, r, { periodStart: p.periodStart, periodEnd: p.periodEnd, days: isoDayCount(p.periodStart, p.periodEnd) }), periodAdj: p };
+}
+
+// Per-day values delivered by adjustments in months BEFORE monthKey, per unit:
+// Map(unitKey -> [{ start, end, perDay, month, kind, label, adj }]) in application order (older
+// month first; within a month: period, line, override) — the last entry covering a day wins.
+function getAccrualAdjustmentLedger(monthKey){
+  const byUnit = new Map();
+  const add = (unitId, seg) => {
+    const isoOk = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+    if(!(typeof seg.perDay === 'number' && isFinite(seg.perDay)) || !isoOk(seg.start) || !isoOk(seg.end) || seg.start > seg.end) return;
+    const k = accrualAdjUnitKey(unitId);
+    if(!byUnit.has(k)) byUnit.set(k, []);
+    byUnit.get(k).push(seg);
+  };
+  const order = { period: 0, line: 1, override: 2 };
+  (state.accrualAdjustments || [])
+    .filter(a => a.voided !== 'true' && a.month && a.month < monthKey && order[a.kind] !== undefined)
+    .sort((a, b) => a.month.localeCompare(b.month) || order[a.kind] - order[b.kind] || String(a.createdAt).localeCompare(String(b.createdAt)))
+    .forEach(a => {
+      const mStart = accrualMonthStartIso(a.month), mEnd = accrualMonthEndIso(a.month);
+      const base = { month: a.month, kind: a.kind, label: `adjusted ${accrualMonthKeyLabel(a.month)}`, adj: a };
+      if(a.kind === 'line'){
+        const perDay = adjAmount(a.perDay);
+        if(perDay === null || !a.periodStart || !a.periodEnd) return;
+        add(a.unitId, Object.assign({ start: a.periodStart, end: isoMin(a.periodEnd, mEnd), perDay }, base));
+        return;
+      }
+      const r = (state.accruals || []).find(x => x.id === a.recordId);
+      if(!r || !r.periodStart || !r.periodEnd) return;
+      if(a.kind === 'period'){
+        if(getAccrualPeriodAdjustment(r.id, a.month) !== a || !a.periodStart || !a.periodEnd) return;
+        // Only the days added compared with the record's own period, at the row's charge/day.
+        const rate = computeAccrualRowChargeEstimate(r).chargePerDay;
+        const end = isoMin(a.periodEnd, mEnd), origEnd = isoMin(r.periodEnd, mEnd);
+        if(a.periodStart < r.periodStart) add(r.unitId, Object.assign({ start: a.periodStart, end: isoMin(end, isoAddDays(r.periodStart, -1)), perDay: rate }, base));
+        if(end > origEnd) add(r.unitId, Object.assign({ start: isoMax(a.periodStart, isoAddDays(origEnd, 1)), end, perDay: rate }, base));
+        return;
+      }
+      // override: its amounts spread evenly over the days they were reported for
+      if(getAccrualOverride(r.id, a.month) !== a) return;
+      const rr = accrualRecordAsReported(r, a.month).rec;
+      const s = rr.periodStart, e = isoMin(rr.periodEnd, mEnd), accEnd = isoAddDays(mStart, -1);
+      const acc = adjAmount(a.accumulated), cur = adjAmount(a.currentMonth);
+      if(acc !== null){ const ae = isoMin(e, accEnd), n = isoDayCount(s, ae); if(n > 0) add(r.unitId, Object.assign({ start: s, end: ae, perDay: acc / n }, base)); }
+      if(cur !== null){ const cs = isoMax(s, mStart), n = isoDayCount(cs, e); if(n > 0) add(r.unitId, Object.assign({ start: cs, end: e, perDay: cur / n }, base)); }
+    });
+  return byUnit;
+}
+function accrualLedgerValue(segs, ds){
+  for(let i = segs.length - 1; i >= 0; i--){ if(ds >= segs[i].start && ds <= segs[i].end) return segs[i]; }
+  return null;
+}
+// "Is this day covered now?" — the same rule Missing Periods uses (rental invoices + manual
+// coverage), kept as a separate copy so this emergency feature never touches that code.
+function makeAccrualDayCoveredCheck(unitKey){
+  const unit = (state.units || []).find(u => accrualAdjUnitKey(u.unitId || u.id) === unitKey);
+  const pad = (iso) => { const p = String(iso).split('-'); return p.length < 3 ? '' : `${p[0]}-${p[1].padStart(2, '0')}-${p[2].padStart(2, '0')}`; };
+  const periods = (state.registries || [])
+    .filter(reg => (Array.isArray(reg.units) ? reg.units : []).some(u => accrualAdjUnitKey(u) === unitKey))
+    .map(reg => {
+      if(!reg.periodStart || !reg.periodEnd) return null;
+      let cat = String(reg.category || '').toLowerCase();
+      if(!cat){
+        const inv = (state.invoices || []).find(i => accrualAdjUnitKey(i.wdNumber) === accrualAdjUnitKey(reg.wdNumber));
+        cat = inv ? String(inv.category || '').toLowerCase() : '';
+      }
+      return cat === 'rental' ? { start: pad(reg.periodStart), end: pad(reg.periodEnd) } : null;
+    })
+    .filter(p => p && p.start && p.end);
+  return (ds) => {
+    if(periods.some(p => ds >= p.start && ds <= p.end)) return true;
+    if(!unit) return false;
+    const d = isoStrToDate(ds);
+    return isManuallyCovered(unit, d.getFullYear(), d.getMonth(), d.getDate());
+  };
+}
+
+// Rows the table/deliverable add for a month on top of the regular ones:
+//   kind 'line'    — manual lines entered in this month (split Accumulated / This Month);
+//   kind 'carried' — days delivered by period changes / manual lines in earlier months that no row
+//                    of this month includes and that are still uncovered, in Accumulated.
+// ownRecords: the month's regular rows (so their days aren't counted twice).
+function getAccrualAdjustmentRows(monthKey, ownRecords){
+  const out = [];
+  if(!(state.accrualAdjustments || []).length) return out;
+  const mStart = accrualMonthStartIso(monthKey), mEnd = accrualMonthEndIso(monthKey), accEnd = isoAddDays(mStart, -1);
+  const unitInfo = (unitKey, a) => {
+    const u = (state.units || []).find(x => accrualAdjUnitKey(x.unitId) === unitKey);
+    return u ? { unitId: u.unitId, lease: u.lease || '', supplier: u.supplier || '', costCenter: u.costCenter || '' }
+             : { unitId: (a && a.unitId) || '', lease: (a && a.lease) || '', supplier: (a && a.supplier) || '', costCenter: (a && a.costCenter) || '' };
+  };
+  (state.accrualAdjustments || []).filter(a => a.kind === 'line' && a.voided !== 'true' && a.month === monthKey && a.periodStart && a.periodEnd).forEach(a => {
+    const perDay = adjAmount(a.perDay) || 0;
+    const end = isoMin(a.periodEnd, mEnd);
+    const accDays = isoDayCount(a.periodStart, isoMin(end, accEnd));
+    const curDays = isoDayCount(isoMax(a.periodStart, mStart), end);
+    out.push(Object.assign(unitInfo(accrualAdjUnitKey(a.unitId), a), {
+      kind: 'line', adj: a, start: a.periodStart, end, days: accDays + curDays, perDay,
+      accDays, accStart: accDays ? a.periodStart : '', accEnd: accDays ? isoMin(end, accEnd) : '',
+      curDays, curStart: curDays ? isoMax(a.periodStart, mStart) : '', curEnd: curDays ? end : '',
+      accumulated: perDay * accDays, currentMonth: perDay * curDays
+    }));
+  });
+  const ledger = getAccrualAdjustmentLedger(monthKey);
+  ledger.forEach((segs, unitKey) => {
+    const carrySegs = segs.filter(x => x.kind !== 'override'); // overrides re-price real rows' days; only added days carry on their own
+    if(!carrySegs.length) return;
+    const own = (ownRecords || []).filter(r => accrualAdjUnitKey(r.unitId) === unitKey).map(r => accrualRecordAsReported(r, monthKey).rec);
+    const covered = makeAccrualDayCoveredCheck(unitKey);
+    const days = new Set();
+    carrySegs.forEach(x => { for(let ds = x.start; ds <= isoMin(x.end, accEnd); ds = isoAddDays(ds, 1)) days.add(ds); });
+    let cur = null;
+    const flush = () => { if(cur){ out.push(cur); cur = null; } };
+    Array.from(days).sort().forEach(ds => {
+      if(own.some(r => ds >= r.periodStart && ds <= r.periodEnd) || covered(ds)){ flush(); return; }
+      const seg = accrualLedgerValue(segs, ds);
+      if(!seg){ flush(); return; }
+      if(cur && cur.label === seg.label && cur.end === isoAddDays(ds, -1)){
+        cur.end = ds; cur.accEnd = ds; cur.days++; cur.accDays++; cur.accumulated += seg.perDay; cur.sources.add(seg.adj);
+      } else {
+        flush();
+        cur = Object.assign(unitInfo(unitKey, seg.adj), {
+          kind: 'carried', label: seg.label, sources: new Set([seg.adj]), start: ds, end: ds, days: 1,
+          accDays: 1, accStart: ds, accEnd: ds, curDays: 0, curStart: '', curEnd: '', accumulated: seg.perDay, currentMonth: 0
+        });
+      }
+    });
+    flush();
+  });
+  return out;
+}
+
+// One { record, estimate, split } per record of the month being looked at. A closed month's
+// records are a frozen reference only — they no longer hold their days out of Missing Periods
+// (see getAccrualFrozenRanges), so a gap that's still uncovered gets accrued again next month as
+// ONE record spanning its whole range (e.g. May 1 - Sep 30), not a fresh September-only one.
+// That record's Accumulated (its days before the view month) is priced day by day at the value
+// that day was delivered with: an emergency adjustment's value if one re-reported it (latest
+// wins, see getAccrualAdjustmentLedger), otherwise the rate it was first declared with — the
+// earliest closed record covering it — so what was already reported for a past month never gets
+// repriced at this month's rate; a day nothing has delivered yet falls back to the record's own
+// current rate. This Month is always this month's days x the record's own rate. A period change
+// or amount override for this month itself (developer-only) is applied last.
+// opts.ignoreAdjustments: the plain calculated figures, as if no emergency adjustment existed.
+function buildAccrualBalanceRows(ownRecords, viewMonth, viewYear, opts){
+  const useAdj = !(opts && opts.ignoreAdjustments);
   const unitKey = (r) => String(r.unitId || '').trim().toLowerCase();
   const viewYm = viewYear * 12 + viewMonth;
+  const monthKey = accrualMonthKey(viewMonth, viewYear);
   const declaredByUnit = new Map();
   (state.accruals || []).forEach(a => {
     const rate = a.notAccruable ? null : getDeclaredChargePerDay(a);
@@ -14876,22 +15489,28 @@ function buildAccrualBalanceRows(ownRecords, viewMonth, viewYear){
     declaredByUnit.get(k).push({ start: a.periodStart, end: a.periodEnd, rate, ym, label: `${accrualMonthName(Number(a.accrualMonth))} ${a.accrualYear}` });
   });
   declaredByUnit.forEach(list => list.sort((a, b) => a.ym - b.ym));
+  const adjLedger = useAdj && (state.accrualAdjustments || []).length ? getAccrualAdjustmentLedger(monthKey) : new Map();
 
   return ownRecords.map(r => {
+    const { rec, periodAdj } = useAdj ? accrualRecordAsReported(r, monthKey) : { rec: r, periodAdj: null };
     const estimate = computeAccrualRowChargeEstimate(r);
-    const split = splitAccrualAmountByViewMonth(r, estimate.chargePerDay, viewMonth, viewYear);
+    const split = splitAccrualAmountByViewMonth(rec, estimate.chargePerDay, viewMonth, viewYear);
     split.accumulatedBreakdown = [];
+    split.adjustmentsUsed = new Set();
     if(split.accumulatedDays > 0){
       const declared = declaredByUnit.get(unitKey(r)) || [];
+      const adjSegs = adjLedger.get(unitKey(r)) || [];
       const groups = new Map(); // "label|rate" -> days, in first-seen (chronological) order
       let amount = 0;
       const last = isoStrToDate(split.accumulatedEnd);
       for(let d = isoStrToDate(split.accumulatedStart); d <= last; d.setDate(d.getDate() + 1)){
         const ds = dateToIsoStr(d);
-        const src = declared.find(c => ds >= c.start && ds <= c.end);
-        const rate = src ? src.rate : estimate.chargePerDay;
+        const adjSeg = adjSegs.length ? accrualLedgerValue(adjSegs, ds) : null;
+        const src = adjSeg ? null : declared.find(c => ds >= c.start && ds <= c.end);
+        const rate = adjSeg ? adjSeg.perDay : (src ? src.rate : estimate.chargePerDay);
+        if(adjSeg) split.adjustmentsUsed.add(adjSeg.adj);
         amount += rate;
-        const key = `${src ? 'declared ' + src.label : 'current rate'}|${rate}`;
+        const key = `${adjSeg ? adjSeg.label : (src ? 'declared ' + src.label : 'current rate')}|${rate}`;
         groups.set(key, (groups.get(key) || 0) + 1);
       }
       split.accumulatedAmount = amount;
@@ -14900,6 +15519,21 @@ function buildAccrualBalanceRows(ownRecords, viewMonth, viewYear){
         const parts = key.split('|');
         split.accumulatedBreakdown.push(`${days}d @ ${formatCurrency(Number(parts[1]))}/day (${parts[0]})`);
       });
+    }
+    if(periodAdj){
+      split.periodAdjusted = { periodStart: rec.periodStart, periodEnd: rec.periodEnd, days: rec.days, adj: periodAdj,
+        original: { periodStart: r.periodStart, periodEnd: r.periodEnd, days: r.days } };
+    }
+    // Emergency override (developer-only) — replaces only the displayed/reported amounts; the
+    // calculated ones are kept on split.calculated for reference.
+    const ovr = useAdj ? getAccrualOverride(r.id, monthKey) : null;
+    if(ovr){
+      split.calculated = { accumulatedAmount: split.accumulatedAmount, currentMonthAmount: split.currentMonthAmount, totalAmount: split.totalAmount };
+      const acc = adjAmount(ovr.accumulated), cur = adjAmount(ovr.currentMonth);
+      if(acc !== null) split.accumulatedAmount = acc;
+      if(cur !== null) split.currentMonthAmount = cur;
+      split.totalAmount = split.accumulatedAmount + split.currentMonthAmount;
+      split.override = ovr;
     }
     return { record: r, estimate, split };
   });
@@ -15048,7 +15682,9 @@ function renderAccrualsAccruedList(){
   }
 
   tableEl.innerHTML = '';
-  if(rows.length === 0) return;
+  const viewMonthKey = accrualMonthKey(_accrualsViewMonth, _accrualsViewYear);
+  const adjustmentLines = getAccrualAdjustmentRows(viewMonthKey, rows);
+  if(rows.length === 0 && adjustmentLines.length === 0){ renderAccrualAdjustmentsBanner(viewMonthKey, [], []); return; }
 
   // Computed fresh every render (never persisted onto the accrual record) so fixing a source
   // invoice's detail and coming back to this tab immediately reflects the corrected amount.
@@ -15060,10 +15696,12 @@ function renderAccrualsAccruedList(){
   // was actually being reported that month.
   const chargeEstimates = new Map();
   const monthSplits = new Map();
-  buildAccrualBalanceRows(rows, _accrualsViewMonth, _accrualsViewYear).forEach(e => {
+  const balanceEntries = buildAccrualBalanceRows(rows, _accrualsViewMonth, _accrualsViewYear);
+  balanceEntries.forEach(e => {
     chargeEstimates.set(e.record.id, e.estimate);
     monthSplits.set(e.record.id, e.split);
   });
+  renderAccrualAdjustmentsBanner(viewMonthKey, balanceEntries, adjustmentLines);
 
   const COLUMNS = [
     { key: 'unitId', label: 'UnitId', get: r => r.unitId },
@@ -15165,10 +15803,17 @@ function renderAccrualsAccruedList(){
     tdCounter.style.cssText = 'padding:4px 6px;color:#6b7280;';
     tr.appendChild(tdCounter);
 
-    [r.unitId, r.lease, r.supplier, r.costCenter, r.status, getUnitDisabledDateText(r.unitId), `${fmtMDY(r.periodStart)} - ${fmtMDY(r.periodEnd)}`, String(r.days)].forEach((val, ci) => {
+    const periodAdj = monthSplits.get(r.id).periodAdjusted;
+    const shownPeriod = periodAdj || r;
+    [r.unitId, r.lease, r.supplier, r.costCenter, r.status, getUnitDisabledDateText(r.unitId), `${fmtMDY(shownPeriod.periodStart)} - ${fmtMDY(shownPeriod.periodEnd)}`, String(shownPeriod.days)].forEach((val, ci) => {
       const td = document.createElement('td');
       td.textContent = val;
       td.style.cssText = `padding:4px 6px;${ci === 7 ? 'text-align:right;' : ''}`;
+      if(periodAdj && (ci === 6 || ci === 7)){
+        td.style.background = '#fef3c7'; td.style.color = '#92400e';
+        td.title = `Emergency period change by ${periodAdj.adj.createdBy}: ${periodAdj.adj.reason}\nCalculated period: ${fmtMDY(periodAdj.original.periodStart)} - ${fmtMDY(periodAdj.original.periodEnd)} (${periodAdj.original.days} days)`;
+        if(ci === 6) td.textContent = '⚠ ' + val;
+      }
       if(ci === 0){
         // Same coverage-history popup used everywhere else a UnitId is clickable — lets the
         // operator make a last visual check of this unit's calendar before sending the report.
@@ -15244,6 +15889,15 @@ function renderAccrualsAccruedList(){
     tdTotal.textContent = formatCurrency(split.totalAmount);
     tdTotal.style.cssText = 'padding:4px 6px;text-align:right;font-weight:600;';
     tr.appendChild(tdTotal);
+    if(split.override){
+      const o = split.override, c = split.calculated;
+      const note = `Emergency adjustment by ${o.createdBy} (${new Date(o.createdAt).toLocaleDateString('en-US')}): ${o.reason}\nCalculated: Accumulated ${formatCurrency(c.accumulatedAmount)}, This Month ${formatCurrency(c.currentMonthAmount)}, Total ${formatCurrency(c.totalAmount)}`;
+      [[tdAccumulated, o.accumulated], [tdCurrentMonth, o.currentMonth], [tdTotal, 'x']].forEach(([td, v]) => {
+        if(v === '' || v === undefined) return;
+        td.style.background = '#fef3c7'; td.style.color = '#92400e'; td.title = note;
+        if(td !== tdTotal) td.textContent = '⚠ ' + td.textContent;
+      });
+    }
 
     // Comment icon — one slot per (record, current month); see getAccrualComment. Editable
     // regardless of open/closed, since a note isn't part of the frozen dollar figures.
@@ -15263,14 +15917,38 @@ function renderAccrualsAccruedList(){
 
     tbody.appendChild(tr);
   });
+  // Emergency adjustment rows (developer-only) — manual lines and carried days, after the real rows, in amber.
+  adjustmentLines.forEach(x => {
+    const tr = document.createElement('tr');
+    tr.style.cssText = 'border-bottom:1px solid #fde68a;background:#fffbeb;color:#92400e;';
+    tr.title = x.kind === 'line'
+      ? `Emergency manual line by ${x.adj.createdBy} (${new Date(x.adj.createdAt).toLocaleDateString('en-US')}): ${x.adj.reason}`
+      : `Carried from emergency adjustment (${x.label}): ${Array.from(x.sources).map(a => a.reason).join(' / ')}`;
+    const cells = [];
+    if(isViewingOpenMonth) cells.push('');
+    cells.push('ADJ', x.unitId || '—', x.lease || '', x.supplier || '', x.costCenter || '', x.kind === 'line' ? 'Manual adjustment' : 'Carried adjustment', '',
+      `${fmtMDY(x.start)} - ${fmtMDY(x.end)}`, String(x.days), '', x.kind === 'line' ? formatCurrency(x.perDay) : '',
+      formatCurrency(x.accumulated), formatCurrency(x.currentMonth), formatCurrency(x.accumulated + x.currentMonth), '⚠');
+    cells.forEach((v, ci) => {
+      const td = document.createElement('td');
+      td.textContent = v;
+      const n = cells.length;
+      td.style.cssText = `padding:4px 6px;${ci >= n - 7 && ci < n - 1 ? 'text-align:right;' : ''}${ci >= n - 4 && ci < n - 1 ? 'font-weight:600;' : ''}${ci === n - 1 ? 'text-align:center;' : ''}`;
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
   table.appendChild(tbody);
 
   // Footer totals row -- lets the operator see the batch's grand totals (what's already
   // accumulated through last month, what this month alone adds, and the combined total that
-  // will hit the books) without having to add up every row by hand.
-  const totalAccumulated = rows.reduce((sum, r) => sum + monthSplits.get(r.id).accumulatedAmount, 0);
-  const totalCurrentMonth = rows.reduce((sum, r) => sum + monthSplits.get(r.id).currentMonthAmount, 0);
-  const totalAccrued = rows.reduce((sum, r) => sum + monthSplits.get(r.id).totalAmount, 0);
+  // will hit the books) without having to add up every row by hand. Includes any emergency
+  // manual adjustment lines (overrides are already inside each row's split).
+  const lineAcc = adjustmentLines.reduce((s, l) => s + l.accumulated, 0);
+  const lineCur = adjustmentLines.reduce((s, l) => s + l.currentMonth, 0);
+  const totalAccumulated = rows.reduce((sum, r) => sum + monthSplits.get(r.id).accumulatedAmount, 0) + lineAcc;
+  const totalCurrentMonth = rows.reduce((sum, r) => sum + monthSplits.get(r.id).currentMonthAmount, 0) + lineCur;
+  const totalAccrued = rows.reduce((sum, r) => sum + monthSplits.get(r.id).totalAmount, 0) + lineAcc + lineCur;
 
   const tfoot = document.createElement('tfoot');
   const footRow = document.createElement('tr');
@@ -16750,7 +17428,15 @@ if(invoiceTrackingForm){
       }
       DB.updateInvoiceTracking(existingRecord).catch(e => console.error('Invoice Tracking update error:', e));
     } else {
-      const record = Object.assign({ id: id() }, fields);
+      // Stamp when this dispute was opened and which accrual month was open at the time —
+      // drives the New vs. Carried Over split on the Accruals Deliverable's dispute tab. Set
+      // only on creation; editing an entry later never moves it to a different month.
+      const { month: openMonth, year: openYear } = getAccrualsOpenMonthYear();
+      const record = Object.assign({
+        id: id(),
+        disputeAddedDate: new Date().toISOString(),
+        disputeAccrualMonth: `${openYear}-${String(openMonth).padStart(2, '0')}`
+      }, fields);
       state.invoiceTracking.push(record);
       DB.saveInvoiceTracking(record).catch(e => console.error('Invoice Tracking save error:', e));
     }
@@ -18608,3 +19294,364 @@ function parseCSVLine(line) {
   
   return result;
 }
+
+// ==================== Emergency accrual adjustments — UI (developer-only) ====================
+// See "Emergency accrual adjustments" above getAccrualAdjustmentLedger for what these are and
+// why they can never affect coverage / Missing Periods / Close Month.
+
+const _adjFmtMDY = (iso) => { const d = isoStrToDate(iso); return (!iso || isNaN(d)) ? (iso || '') : `${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}/${d.getFullYear()}`; };
+const _adjMoney = (v) => formatCurrency((Number(v) || 0).toFixed(2));
+
+// Records the table shows for a month (same rule as renderAccrualsAccruedList).
+function getAccrualAdjMonthRecords(monthKey){
+  const [y, m] = monthKey.split('-').map(Number);
+  const open = getAccrualsOpenMonthYear();
+  const isOpen = open.month === m && open.year === y;
+  return (state.accruals || []).filter(a => !a.notAccruable && (isOpen ? (!a.accrualMonth && !a.accrualYear) : (Number(a.accrualMonth) === m && Number(a.accrualYear) === y)));
+}
+
+// Visible to everyone: a short notice under the table whenever the viewed month's amounts
+// include emergency adjustments, so nobody mistakes them for calculated figures.
+// entries/extra: the table's own already-computed rows (avoids computing the month twice).
+function renderAccrualAdjustmentsBanner(monthKey, entries, extra){
+  const el = qs('#accrualsAdjustmentsBanner'); if(!el) return;
+  if(!(state.accrualAdjustments || []).length){ el.style.display = 'none'; el.innerHTML = ''; return; }
+  if(!entries || !extra){
+    const recs = getAccrualAdjMonthRecords(monthKey);
+    entries = buildAccrualBalanceRows(recs, Number(monthKey.split('-')[1]), Number(monthKey.split('-')[0]));
+    extra = getAccrualAdjustmentRows(monthKey, recs);
+  }
+  const parts = [];
+  const nOvr = entries.filter(e => e.split.override).length, nPer = entries.filter(e => e.split.periodAdjusted).length;
+  const nRepriced = entries.filter(e => e.split.adjustmentsUsed && e.split.adjustmentsUsed.size).length;
+  const nLines = extra.filter(x => x.kind === 'line').length, nCarried = extra.filter(x => x.kind === 'carried').length;
+  if(nOvr) parts.push(`${nOvr} row amount(s) changed`);
+  if(nPer) parts.push(`${nPer} row period(s) changed`);
+  if(nLines) parts.push(`${nLines} manual line(s)`);
+  if(nCarried) parts.push(`${nCarried} carried adjustment row(s)`);
+  if(nRepriced) parts.push(`${nRepriced} row(s) whose Accumulated uses values from earlier adjustments`);
+  if(!parts.length){ el.style.display = 'none'; el.innerHTML = ''; return; }
+  el.style.display = '';
+  el.innerHTML = `⚠ <b>Emergency adjustments in ${escapeHtml(accrualMonthKeyLabel(monthKey))}:</b> ${escapeHtml(parts.join(', '))}. Amber amounts differ from the calculated ones (hover for the reason).`;
+}
+
+let _accrualAdjMonthKey = null;
+let _accrualAdjSaving = false;
+
+function openAccrualAdjustmentsModal(){
+  if(!isAccrualsDevUser()){ alert('Emergency adjustments are available to Developer accounts only.'); return; }
+  _accrualAdjMonthKey = accrualMonthKey(_accrualsViewMonth, _accrualsViewYear);
+  const modal = qs('#accrualAdjustModal'); if(!modal) return;
+  renderAccrualAdjustmentsModal();
+  modal.style.display = 'flex';
+}
+function closeAccrualAdjustmentsModal(){
+  const modal = qs('#accrualAdjustModal'); if(modal) modal.style.display = 'none';
+}
+
+function describeAccrualAdjustment(a, entries){
+  if(a.kind === 'override'){
+    const e = entries && entries.find(x => x.record.id === a.recordId);
+    const what = [a.accumulated !== '' ? `Accumulated → ${_adjMoney(a.accumulated)}` : '', a.currentMonth !== '' ? `This Month → ${_adjMoney(a.currentMonth)}` : ''].filter(Boolean).join(', ');
+    const status = a.voided === 'true' || !entries ? '' : (!e ? ' <b style="color:#b91c1c;">— this row is no longer in this month, not applied</b>' : (e.split.override === a ? '' : ' <span class="small-muted">— replaced by a newer change</span>'));
+    return `<b>Amounts changed</b> — ${escapeHtml(a.unitId)} ${escapeHtml(a.periodText || '')}: ${escapeHtml(what)}
+      <span class="small-muted">(calculated when saved: Accumulated ${_adjMoney(a.calcAccumulated)}, This Month ${_adjMoney(a.calcCurrentMonth)})</span>${status}`;
+  }
+  if(a.kind === 'period'){
+    const e = entries && entries.find(x => x.record.id === a.recordId);
+    const status = a.voided === 'true' || !entries ? '' : (!e ? ' <b style="color:#b91c1c;">— this row is no longer in this month, not applied</b>' : (e.split.periodAdjusted && e.split.periodAdjusted.adj === a ? '' : ' <span class="small-muted">— replaced by a newer change</span>'));
+    return `<b>Period changed</b> — ${escapeHtml(a.unitId)}: ${escapeHtml(a.periodText || '')} → ${escapeHtml(_adjFmtMDY(a.periodStart))} – ${escapeHtml(_adjFmtMDY(a.periodEnd))}
+      (${isoDayCount(a.periodStart, a.periodEnd)} days, same charge/day)${status}`;
+  }
+  const days = isoDayCount(a.periodStart, a.periodEnd);
+  return `<b>Manual line</b> — ${escapeHtml(a.unitId || '(no unit)')}: ${escapeHtml(_adjFmtMDY(a.periodStart))} – ${escapeHtml(_adjFmtMDY(a.periodEnd))},
+    ${days} days × ${_adjMoney(a.perDay)}/day = ${_adjMoney(days * (Number(a.perDay) || 0))}`;
+}
+
+function renderAccrualAdjustmentsModal(){
+  const body = qs('#accrualAdjustBody'); if(!body) return;
+  const key = _accrualAdjMonthKey;
+  const [vy, vm] = key.split('-').map(Number);
+  const open = getAccrualsOpenMonthYear();
+  const isOpen = key === accrualMonthKey(open.month, open.year);
+  const recs = getAccrualAdjMonthRecords(key);
+  const entries = buildAccrualBalanceRows(recs, vm, vy);
+  const extra = getAccrualAdjustmentRows(key, recs);
+  const mEnd = accrualMonthEndIso(key);
+  const baseline = buildAccrualBalanceRows(recs, vm, vy, { ignoreAdjustments: true });
+  const calcAcc = baseline.reduce((s, e) => s + e.split.accumulatedAmount, 0);
+  const calcCur = baseline.reduce((s, e) => s + e.split.currentMonthAmount, 0);
+  const repAcc = entries.reduce((s, e) => s + e.split.accumulatedAmount, 0) + extra.reduce((s, x) => s + x.accumulated, 0);
+  const repCur = entries.reduce((s, e) => s + e.split.currentMonthAmount, 0) + extra.reduce((s, x) => s + x.currentMonth, 0);
+  const inp = 'padding:6px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;';
+  const lab = 'display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:#374151;';
+  const btnOutline = 'padding:7px 12px;font-size:12px;font-weight:700;border-radius:6px;border:1px solid #0b74de;background:#fff;color:#0b74de;cursor:pointer;';
+
+  // Adjustments of this month, plus earlier ones whose delivered values reach this month.
+  const fromEarlier = new Set();
+  entries.forEach(e => (e.split.adjustmentsUsed || new Set()).forEach(a => fromEarlier.add(a)));
+  extra.filter(x => x.kind === 'carried').forEach(x => x.sources.forEach(a => fromEarlier.add(a)));
+  const all = (state.accrualAdjustments || []).slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const thisMonth = all.filter(a => a.month === key);
+  const active = thisMonth.filter(a => a.voided !== 'true');
+  const voided = thisMonth.filter(a => a.voided === 'true');
+  const earlier = Array.from(fromEarlier).sort((a, b) => String(a.month).localeCompare(String(b.month)));
+
+  const card = (a, mode) => `<div style="border:1px solid ${mode === 'voided' ? '#e5e7eb' : '#fde68a'};background:${mode === 'voided' ? '#f9fafb' : '#fffbeb'};border-radius:6px;padding:8px 10px;margin-bottom:6px;font-size:12px;${mode === 'voided' ? 'color:#6b7280;' : ''}">
+      <div>${mode === 'earlier' ? `<span style="font-weight:700;color:#b45309;">${escapeHtml(accrualMonthKeyLabel(a.month))}</span> · ` : ''}${describeAccrualAdjustment(a, mode === 'active' ? entries : null)}</div>
+      <div style="margin-top:3px;">Reason: ${escapeHtml(a.reason)}</div>
+      <div class="small-muted" style="font-size:11px;margin-top:2px;">Added by ${escapeHtml(a.createdBy)} · ${escapeHtml(new Date(a.createdAt).toLocaleString('en-US'))}
+        ${a.voided === 'true' ? ` · <b>voided</b> by ${escapeHtml(a.voidedBy)} · ${escapeHtml(new Date(a.voidedAt).toLocaleString('en-US'))}${a.voidReason ? ' — ' + escapeHtml(a.voidReason) : ''}` : ''}</div>
+      ${mode === 'voided' ? '' : `<div style="margin-top:6px;"><button type="button" data-adj-void="${escapeHtml(a.id)}" style="padding:3px 8px;font-size:11px;border-radius:5px;border:1px solid #dc2626;background:#fff;color:#dc2626;cursor:pointer;">Void${mode === 'earlier' ? ' (everywhere)' : ''}</button></div>`}
+    </div>`;
+
+  const sortedEntries = entries.slice().sort((a, b) => String(a.record.unitId).localeCompare(String(b.record.unitId)));
+  body.innerHTML = `
+    <div style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:6px;padding:10px;font-size:12px;margin-bottom:12px;">
+      <b>Emergency procedure — developer only.</b> Changes the amounts the Accruals table and the deliverable show for
+      <b>${escapeHtml(accrualMonthKeyLabel(key))}</b>${isOpen ? ' (open)' : ' (closed)'}. What you set here becomes the delivered value of those days,
+      so later months' Accumulated uses it automatically until an invoice covers them. Coverage, Missing Periods, declared rates, the accrual records
+      and Close Month are never affected. Every change is logged with your name and a reason, and can be voided but not deleted.</div>
+
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px;font-size:12px;">
+      ${[['Accumulated', calcAcc, repAcc], ['This Month', calcCur, repCur], ['Total', calcAcc + calcCur, repAcc + repCur]].map(([l, c, r]) => `
+        <div style="border:1px solid #e6e9ee;border-radius:8px;padding:8px 10px;background:#fff;">
+          <div style="font-weight:700;color:#374151;">${l}</div>
+          <div class="small-muted">Calculated: ${_adjMoney(c)}</div>
+          <div style="font-weight:700;${Math.abs(r - c) > 0.004 ? 'color:#b45309;' : ''}">Reported: ${_adjMoney(r)}</div>
+        </div>`).join('')}
+    </div>
+
+    <h4 style="margin:0 0 6px;">1. Change a row</h4>
+    ${entries.length ? `
+    <label style="${lab}margin-bottom:6px;">Row
+      <select id="accrualAdjRow" style="${inp}">${sortedEntries.map(e => {
+        const p = e.split.periodAdjusted || e.record;
+        return `<option value="${escapeHtml(e.record.id)}">${escapeHtml(e.record.unitId)} · ${escapeHtml(_adjFmtMDY(p.periodStart))}–${escapeHtml(_adjFmtMDY(p.periodEnd))} · ${_adjMoney(e.estimate.chargePerDay)}/day · Acc ${_adjMoney(e.split.accumulatedAmount)} / Month ${_adjMoney(e.split.currentMonthAmount)}${e.split.override || e.split.periodAdjusted ? ' ⚠' : ''}</option>`;
+      }).join('')}</select></label>
+    <div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:6px;">
+      <div style="flex:1 1 300px;border:1px solid #e6e9ee;border-radius:8px;padding:8px 10px;">
+        <div style="font-weight:700;font-size:12px;margin-bottom:6px;">Change the period <span class="small-muted" style="font-weight:400;">(same charge/day — days and amounts follow)</span></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
+          <label style="${lab}flex:1 1 120px;">From<input id="accrualAdjRowFrom" type="date" style="${inp}"></label>
+          <label style="${lab}flex:1 1 120px;">To<input id="accrualAdjRowTo" type="date" max="${mEnd}" style="${inp}"></label>
+          <button type="button" id="accrualAdjPeriodSave" style="${btnOutline}">Save period</button>
+        </div>
+        <div id="accrualAdjPeriodPreview" class="small-muted" style="font-size:11px;margin-top:4px;"></div>
+      </div>
+      <div style="flex:1 1 300px;border:1px solid #e6e9ee;border-radius:8px;padding:8px 10px;">
+        <div style="font-weight:700;font-size:12px;margin-bottom:6px;">Change the amounts <span class="small-muted" style="font-weight:400;">(blank = keep calculated)</span></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
+          <label style="${lab}flex:1 1 110px;">Accumulated<input id="accrualAdjRowAcc" type="text" inputmode="decimal" placeholder="keep" style="${inp}"></label>
+          <label style="${lab}flex:1 1 110px;">This Month<input id="accrualAdjRowCur" type="text" inputmode="decimal" placeholder="keep" style="${inp}"></label>
+          <button type="button" id="accrualAdjRowSave" style="${btnOutline}">Save amounts</button>
+        </div>
+      </div>
+    </div>
+    <label style="${lab}margin-bottom:14px;">Reason (required)<input id="accrualAdjRowReason" type="text" placeholder="e.g. Accounting re-issued October accruing from May 1" style="${inp}"></label>
+    ` : '<div class="small-muted" style="margin-bottom:14px;font-size:12px;">No accrual rows in this month.</div>'}
+
+    <h4 style="margin:0 0 6px;">2. Add a manual line <span class="small-muted" style="font-weight:400;font-size:12px;">(for amounts with no row — e.g. units that weren't required to accrue)</span></h4>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:6px;">
+      <label style="${lab}flex:1 1 120px;">Unit ID<input id="accrualAdjLineUnit" type="text" list="accrualAdjUnitList" placeholder="Unit ID" style="${inp}"></label>
+      <label style="${lab}flex:1 1 120px;">From<input id="accrualAdjLineFrom" type="date" style="${inp}"></label>
+      <label style="${lab}flex:1 1 120px;">To<input id="accrualAdjLineTo" type="date" max="${mEnd}" value="${mEnd}" style="${inp}"></label>
+      <label style="${lab}flex:1 1 100px;">Charge/day<input id="accrualAdjLinePerDay" type="text" inputmode="decimal" placeholder="or Total →" style="${inp}"></label>
+      <label style="${lab}flex:1 1 100px;">Total<input id="accrualAdjLineTotal" type="text" inputmode="decimal" placeholder="0.00" style="${inp}"></label>
+    </div>
+    <div id="accrualAdjLinePreview" class="small-muted" style="font-size:11px;margin-bottom:6px;"></div>
+    <div style="display:flex;gap:8px;align-items:flex-end;margin-bottom:14px;">
+      <label style="${lab}flex:1;">Reason (required)<input id="accrualAdjLineReason" type="text" placeholder="e.g. Not required to accrue — accounting added May–Oct after the report was sent" style="${inp}"></label>
+      <button type="button" id="accrualAdjLineSave" style="${btnOutline}">Add line</button>
+    </div>
+    <datalist id="accrualAdjUnitList">${Array.from(new Set((state.units || []).map(u => u.unitId).filter(Boolean))).sort().map(u => `<option value="${escapeHtml(u)}">`).join('')}</datalist>
+
+    <h4 style="margin:0 0 6px;">Changes made in ${escapeHtml(accrualMonthKeyLabel(key))} (${active.length})</h4>
+    ${active.length ? active.map(a => card(a, 'active')).join('') : '<div class="small-muted" style="font-size:12px;margin-bottom:8px;">None.</div>'}
+    ${earlier.length ? `<h4 style="margin:12px 0 6px;">Earlier changes reaching this month (${earlier.length})</h4>
+      <div class="small-muted" style="font-size:11px;margin-bottom:6px;">Their delivered values are used in this month's Accumulated (only for days still uncovered).</div>
+      ${earlier.map(a => card(a, 'earlier')).join('')}` : ''}
+    ${voided.length ? `<details style="margin-top:8px;"><summary style="cursor:pointer;font-size:12px;color:#6b7280;">Voided (${voided.length})</summary><div style="margin-top:6px;">${voided.map(a => card(a, 'voided')).join('')}</div></details>` : ''}
+  `;
+
+  const rowSel = qs('#accrualAdjRow');
+  const curEntry = () => rowSel ? entries.find(x => x.record.id === rowSel.value) : null;
+  const periodPreview = () => {
+    const e = curEntry(); const el = qs('#accrualAdjPeriodPreview'); if(!e || !el) return;
+    const from = qs('#accrualAdjRowFrom').value, to = qs('#accrualAdjRowTo').value;
+    const p = e.split.periodAdjusted || e.record;
+    if(!from || !to || from > to){ el.textContent = 'Pick a valid period.'; return; }
+    const days = isoDayCount(from, to), was = isoDayCount(p.periodStart, p.periodEnd);
+    el.textContent = `${days} days (now ${was}, ${days - was >= 0 ? '+' : ''}${days - was}) — added days at ${_adjMoney(e.estimate.chargePerDay)}/day ≈ ${_adjMoney((days - was) * e.estimate.chargePerDay)}`;
+  };
+  const fillRow = () => {
+    const e = curEntry(); if(!e) return;
+    const p = e.split.periodAdjusted || e.record, o = e.split.override;
+    qs('#accrualAdjRowFrom').value = p.periodStart || '';
+    qs('#accrualAdjRowTo').value = p.periodEnd > mEnd ? mEnd : (p.periodEnd || '');
+    qs('#accrualAdjRowAcc').value = o && o.accumulated !== '' ? o.accumulated : '';
+    qs('#accrualAdjRowCur').value = o && o.currentMonth !== '' ? o.currentMonth : '';
+    periodPreview();
+  };
+  if(rowSel){
+    rowSel.addEventListener('change', fillRow); fillRow();
+    ['#accrualAdjRowFrom', '#accrualAdjRowTo'].forEach(sel => qs(sel).addEventListener('input', periodPreview));
+    qs('#accrualAdjPeriodSave').addEventListener('click', () => saveAccrualPeriodChange(entries));
+    qs('#accrualAdjRowSave').addEventListener('click', () => saveAccrualRowOverride(entries));
+  }
+  const linePreview = () => {
+    const el = qs('#accrualAdjLinePreview'); if(!el) return;
+    const v = readAccrualAdjLine(true);
+    el.textContent = v.error ? v.error : `${v.days} days × ${_adjMoney(v.perDay)}/day = ${_adjMoney(v.days * v.perDay)} — Accumulated ${_adjMoney(v.accDays * v.perDay)} (${v.accDays}d), ${accrualMonthKeyLabel(key)} ${_adjMoney(v.curDays * v.perDay)} (${v.curDays}d)`;
+  };
+  ['#accrualAdjLineFrom', '#accrualAdjLineTo', '#accrualAdjLinePerDay', '#accrualAdjLineTotal'].forEach(sel => qs(sel).addEventListener('input', linePreview));
+  linePreview();
+  qs('#accrualAdjLineSave').addEventListener('click', saveAccrualAdjustmentLine);
+  body.querySelectorAll('[data-adj-void]').forEach(b => b.addEventListener('click', () => voidAccrualAdjustment(b.dataset.adjVoid)));
+}
+
+// Parses an amount box: '' -> '' (keep calculated / zero), invalid -> null.
+function readAdjAmountInput(id){
+  const raw = ((qs('#' + id) || {}).value || '').trim();
+  if(raw === '') return '';
+  const n = parseCurrency(raw);
+  return n === null ? null : n.toFixed(2);
+}
+// Reads the manual line form: period, charge/day (or total spread over the days) and its split.
+function readAccrualAdjLine(quiet){
+  const key = _accrualAdjMonthKey, mStart = accrualMonthStartIso(key), mEnd = accrualMonthEndIso(key);
+  const from = (qs('#accrualAdjLineFrom') || {}).value || '', to = (qs('#accrualAdjLineTo') || {}).value || '';
+  if(!from || !to) return { error: 'Enter the period (From / To).' };
+  if(from > to) return { error: '"From" must be on or before "To".' };
+  if(to > mEnd) return { error: `"To" can't be after ${_adjFmtMDY(mEnd)} (end of ${accrualMonthKeyLabel(key)}).` };
+  const days = isoDayCount(from, to);
+  const perDayRaw = readAdjAmountInput('accrualAdjLinePerDay'), totalRaw = readAdjAmountInput('accrualAdjLineTotal');
+  if(perDayRaw === null || totalRaw === null) return { error: 'Amounts must be numbers (e.g. 1234.56 or -200).' };
+  let perDay;
+  if(perDayRaw !== '') perDay = Number(perDayRaw);
+  else if(totalRaw !== '') perDay = Number(totalRaw) / days;
+  else return { error: 'Enter a charge/day or a total.' };
+  const accDays = isoDayCount(from, isoMin(to, isoAddDays(mStart, -1)));
+  const curDays = isoDayCount(isoMax(from, mStart), to);
+  return { from, to, days, perDay, accDays, curDays };
+}
+
+async function persistAccrualAdjustment(adj, isNew){
+  if(_accrualAdjSaving) return false;
+  _accrualAdjSaving = true;
+  try{
+    if(isNew) await DB.saveAccrualAdjustment(adj); else await DB.updateAccrualAdjustment(adj);
+    return true;
+  }catch(e){
+    const msg = (e && e.message) || String(e);
+    alert('The adjustment could not be saved to Google Sheets — nothing was changed.\n\n' + msg +
+      (/Sheet not found/i.test(msg) ? '\n\nCreate a tab named exactly "Accrual Adjustments" in the Google Sheet (with "id" in cell A1), then try again.' : ''));
+    return false;
+  }finally{
+    _accrualAdjSaving = false;
+  }
+}
+function afterAccrualAdjustmentChange(){
+  try{ saveState(); }catch(e){}
+  renderAccrualAdjustmentsModal();
+  renderAccrualsAccruedList();
+}
+function newAccrualAdjustment(fields){
+  return Object.assign({
+    id: id() + Date.now().toString(36).slice(-4), kind: '', month: _accrualAdjMonthKey, recordId: '',
+    unitId: '', lease: '', supplier: '', costCenter: '', periodText: '', periodStart: '', periodEnd: '', perDay: '',
+    accumulated: '', currentMonth: '', calcAccumulated: '', calcCurrentMonth: '',
+    reason: '', createdBy: getCurrentUserDisplayName(), createdAt: new Date().toISOString(),
+    voided: '', voidedBy: '', voidedAt: '', voidReason: ''
+  }, fields);
+}
+function accrualAdjRowReason(){
+  const reason = ((qs('#accrualAdjRowReason') || {}).value || '').trim();
+  if(!reason){ alert('A reason is required for every emergency adjustment.'); qs('#accrualAdjRowReason').focus(); }
+  return reason;
+}
+function accrualAdjRowBase(e){
+  const r = e.record, p = e.split.periodAdjusted || r;
+  return { recordId: r.id, unitId: r.unitId || '', lease: r.lease || '', supplier: r.supplier || '', costCenter: r.costCenter || '',
+    periodText: `${_adjFmtMDY(p.periodStart)} – ${_adjFmtMDY(p.periodEnd)}` };
+}
+
+async function saveAccrualRowOverride(entries){
+  if(!isAccrualsDevUser()) return;
+  const e = entries.find(x => x.record.id === (qs('#accrualAdjRow') || {}).value);
+  if(!e){ alert('Pick a row first.'); return; }
+  const acc = readAdjAmountInput('accrualAdjRowAcc'), cur = readAdjAmountInput('accrualAdjRowCur');
+  if(acc === null || cur === null){ alert('Amounts must be numbers (e.g. 1234.56 or -200).'); return; }
+  if(acc === '' && cur === ''){ alert('Enter a new Accumulated and/or This Month amount. To remove an existing change, use Void below.'); return; }
+  const reason = accrualAdjRowReason(); if(!reason) return;
+  const calc = e.split.calculated || e.split;
+  if(!confirm(`Change ${e.record.unitId}'s amounts for ${accrualMonthKeyLabel(_accrualAdjMonthKey)}?\n\nAccumulated: ${_adjMoney(calc.accumulatedAmount)} → ${acc === '' ? '(keep)' : _adjMoney(acc)}\nThis Month: ${_adjMoney(calc.currentMonthAmount)} → ${cur === '' ? '(keep)' : _adjMoney(cur)}\n\nLater months will use these amounts for the same days while they stay uncovered.`)) return;
+  const adj = newAccrualAdjustment(Object.assign(accrualAdjRowBase(e), {
+    kind: 'override', accumulated: acc, currentMonth: cur,
+    calcAccumulated: calc.accumulatedAmount.toFixed(2), calcCurrentMonth: calc.currentMonthAmount.toFixed(2), reason
+  }));
+  if(!(await persistAccrualAdjustment(adj, true))) return;
+  state.accrualAdjustments = (state.accrualAdjustments || []).concat([adj]);
+  afterAccrualAdjustmentChange();
+}
+
+async function saveAccrualPeriodChange(entries){
+  if(!isAccrualsDevUser()) return;
+  const e = entries.find(x => x.record.id === (qs('#accrualAdjRow') || {}).value);
+  if(!e){ alert('Pick a row first.'); return; }
+  const from = qs('#accrualAdjRowFrom').value, to = qs('#accrualAdjRowTo').value;
+  const mEnd = accrualMonthEndIso(_accrualAdjMonthKey);
+  if(!from || !to || from > to){ alert('Enter a valid period ("From" on or before "To").'); return; }
+  if(to > mEnd){ alert(`"To" can't be after ${_adjFmtMDY(mEnd)} (end of ${accrualMonthKeyLabel(_accrualAdjMonthKey)}).`); return; }
+  const p = e.split.periodAdjusted || e.record;
+  if(from === p.periodStart && to === p.periodEnd){ alert('That is already the period shown for this row.'); return; }
+  const reason = accrualAdjRowReason(); if(!reason) return;
+  const days = isoDayCount(from, to), was = isoDayCount(p.periodStart, p.periodEnd);
+  if(!confirm(`Change ${e.record.unitId}'s period for ${accrualMonthKeyLabel(_accrualAdjMonthKey)}?\n\n${_adjFmtMDY(p.periodStart)} – ${_adjFmtMDY(p.periodEnd)} (${was} days)\n→ ${_adjFmtMDY(from)} – ${_adjFmtMDY(to)} (${days} days)\n\nSame charge/day (${_adjMoney(e.estimate.chargePerDay)}). Later months will include the added days while they stay uncovered.`)) return;
+  const calc = e.split.calculated || e.split;
+  const adj = newAccrualAdjustment(Object.assign(accrualAdjRowBase(e), {
+    kind: 'period', periodStart: from, periodEnd: to,
+    periodText: `${_adjFmtMDY(e.record.periodStart)} – ${_adjFmtMDY(e.record.periodEnd)}`,
+    calcAccumulated: calc.accumulatedAmount.toFixed(2), calcCurrentMonth: calc.currentMonthAmount.toFixed(2), reason
+  }));
+  if(!(await persistAccrualAdjustment(adj, true))) return;
+  state.accrualAdjustments = (state.accrualAdjustments || []).concat([adj]);
+  afterAccrualAdjustmentChange();
+}
+
+async function saveAccrualAdjustmentLine(){
+  if(!isAccrualsDevUser()) return;
+  const v = readAccrualAdjLine();
+  if(v.error){ alert(v.error); return; }
+  const reason = ((qs('#accrualAdjLineReason') || {}).value || '').trim();
+  if(!reason){ alert('A reason is required for every emergency adjustment.'); qs('#accrualAdjLineReason').focus(); return; }
+  const unitId = ((qs('#accrualAdjLineUnit') || {}).value || '').trim();
+  if(!unitId){ alert('Enter the Unit ID — it is needed to drop the days automatically once their invoice arrives.'); return; }
+  const unit = (state.units || []).find(u => (u.unitId || '').toLowerCase() === unitId.toLowerCase());
+  if(!unit && !confirm(`"${unitId}" isn't a unit in Unit Control, so its invoices can't be matched. Add the line anyway?`)) return;
+  const label = accrualMonthKeyLabel(_accrualAdjMonthKey);
+  if(!confirm(`Add a manual line to ${label}?\n\nUnit: ${unitId}\n${_adjFmtMDY(v.from)} – ${_adjFmtMDY(v.to)}: ${v.days} days × ${_adjMoney(v.perDay)}/day = ${_adjMoney(v.days * v.perDay)}\nAccumulated ${_adjMoney(v.accDays * v.perDay)}, ${label} ${_adjMoney(v.curDays * v.perDay)}\n\nLater months carry these days in Accumulated until an invoice covers them.`)) return;
+  const adj = newAccrualAdjustment({
+    kind: 'line', unitId: unit ? unit.unitId : unitId, lease: unit ? (unit.lease || '') : '', supplier: unit ? (unit.supplier || '') : '', costCenter: unit ? (unit.costCenter || '') : '',
+    periodStart: v.from, periodEnd: v.to, perDay: String(v.perDay), reason
+  });
+  if(!(await persistAccrualAdjustment(adj, true))) return;
+  state.accrualAdjustments = (state.accrualAdjustments || []).concat([adj]);
+  afterAccrualAdjustmentChange();
+}
+
+async function voidAccrualAdjustment(adjId){
+  if(!isAccrualsDevUser()) return;
+  const a = (state.accrualAdjustments || []).find(x => x.id === adjId); if(!a) return;
+  const why = prompt(`Void this adjustment? It stops applying everywhere (${accrualMonthKeyLabel(a.month)} and every later month it reached) but stays in the history.\n\nReason for voiding (optional):`);
+  if(why === null) return;
+  const next = Object.assign({}, a, { voided: 'true', voidedBy: getCurrentUserDisplayName(), voidedAt: new Date().toISOString(), voidReason: why.trim() });
+  if(!(await persistAccrualAdjustment(next, false))) return;
+  Object.assign(a, next);
+  afterAccrualAdjustmentChange();
+}
+
+const accrualsAdjustBtnEl = qs('#accrualsAdjustBtn');
+if(accrualsAdjustBtnEl) accrualsAdjustBtnEl.addEventListener('click', openAccrualAdjustmentsModal);
+const accrualAdjustCloseBtnEl = qs('#accrualAdjustCloseBtn');
+if(accrualAdjustCloseBtnEl) accrualAdjustCloseBtnEl.addEventListener('click', closeAccrualAdjustmentsModal);
