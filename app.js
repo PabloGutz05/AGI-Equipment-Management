@@ -6183,6 +6183,66 @@ function isDateInDisputedPeriod(year, month, day, disputedPeriods){
   return disputedPeriods.some(p => checkDateStr >= p.from && checkDateStr <= p.to);
 }
 
+// Draft dispute hold. "Draft" = the invoice is uploaded to Workday but NOT in line to be paid,
+// so a unit on it that is NOT in the dispute (still operational, nothing wrong with its charge)
+// is billed but unpaid. For accruals that period isn't covered: the invoice's coverage is dropped
+// for those units so their days show in Missing Periods and get accrued, until the entry is
+// Approved, marked Paid, or removed. Exceptions (the invoice keeps covering the unit):
+//   - Payment Status "Paid": the period has been paid, so it IS covered (the overpaid disputed
+//     amount is recovered with a credit memo instead, see invoiceTrackingNeedsCreditMemo);
+//   - short periods: DRAFT_HOLD_MAX_VOID_DAYS operational days or fewer on that invoice are
+//     not worth accruing; the hold is voided.
+// Disputed units keep the invoice's coverage as before; their disabled days were never accruable.
+// Returns the dispute entry holding this registry for this unit, or null.
+const DRAFT_HOLD_MAX_VOID_DAYS = 7;
+function isDraftUnpaidDispute(t){
+  return !!t && String(t.invoiceStatus || '').trim().toLowerCase() === 'draft'
+    && String(t.paymentStatus || '').trim().toLowerCase() !== 'paid';
+}
+// Days of from..to (ISO) the unit was not disabled — what Missing Periods would list.
+function draftHoldOperationalDays(unit, fromIso, toIso){
+  if(!unit) return 0;
+  const { totalDays, disabledDays } = computeDisabledDaysInPeriod(unit, fromIso, toIso);
+  return Math.max(0, totalDays - disabledDays);
+}
+function getDraftDisputeHold(reg, unitIdNorm){
+  const wd = String((reg && reg.wdNumber) || '').trim().toLowerCase();
+  if(!wd || !unitIdNorm || !(state.invoiceTracking || []).length) return null;
+  const t = state.invoiceTracking.find(x => String(x.wdInvoiceNum || '').trim().toLowerCase() === wd);
+  if(!isDraftUnpaidDispute(t)) return null;
+  const disputed = parseArrayField(t.unitsInDispute).some(u => String(u || '').trim().toLowerCase() === unitIdNorm);
+  if(disputed) return null;
+  const pad = (iso) => { const p = String(iso || '').split('-'); return p.length < 3 ? '' : `${p[0]}-${p[1].padStart(2, '0')}-${p[2].padStart(2, '0')}`; };
+  const unit = (state.units || []).find(u => String(u.unitId || u.id || '').trim().toLowerCase() === unitIdNorm);
+  if(draftHoldOperationalDays(unit, pad(reg.periodStart), pad(reg.periodEnd)) <= DRAFT_HOLD_MAX_VOID_DAYS) return null;
+  return t;
+}
+// A dispute paid while still in Draft paid the disputed amount too, so a credit memo is
+// required to get that money back.
+function invoiceTrackingNeedsCreditMemo(t){
+  return !!t && String(t.invoiceStatus || '').trim().toLowerCase() === 'draft'
+    && String(t.paymentStatus || '').trim().toLowerCase() === 'paid'
+    && (parseCurrency(t.amountInDispute || '') || 0) > 0;
+}
+// WD numbers of the Draft-held rental invoices of this unit overlapping start..end (Dates) —
+// labels the matching Missing Periods rows so it's clear why that period is open.
+function getDraftHeldWdsInPeriod(unit, start, end){
+  const unitIdNorm = String(unit.unitId || unit.id || '').trim().toLowerCase();
+  if(!(state.invoiceTracking || []).length) return [];
+  const s = dateToIsoStr(start), e = dateToIsoStr(end);
+  const pad = (iso) => { const p = String(iso || '').split('-'); return p.length < 3 ? '' : `${p[0]}-${p[1].padStart(2, '0')}-${p[2].padStart(2, '0')}`; };
+  const out = [];
+  (state.registries || []).forEach(reg => {
+    if(!(Array.isArray(reg.units) ? reg.units : []).some(u => String(u).trim().toLowerCase() === unitIdNorm)) return;
+    const rs = pad(reg.periodStart), re = pad(reg.periodEnd);
+    if(!rs || !re || re < s || rs > e) return;
+    if(!getDraftDisputeHold(reg, unitIdNorm)) return;
+    const wd = String(reg.wdNumber || '').trim();
+    if(wd && out.indexOf(wd) === -1) out.push(wd);
+  });
+  return out;
+}
+
 // Manual coverage: individual days an operator has confirmed as covered from the Accruals
 // coverage panel even though no registry/invoice actually covers them (e.g. one that hasn't
 // been entered yet). Once marked, a day counts as ordinary rental coverage everywhere in the
@@ -6886,6 +6946,7 @@ function renderUnitOverview(){
       // Build map of days covered by registries for this unit (track count for overlap detection)
       const coveredDays = new Map();
       const creditDays = new Set(); // Track days covered by credit category
+      const heldDays = new Map(); // day -> WD of a rental invoice held unpaid by a Draft dispute (getDraftDisputeHold)
       const registries = state.registries || [];
       const invoices = state.invoices || [];
       
@@ -6911,7 +6972,9 @@ function renderUnitOverview(){
           }
         }
 
-        const hasRentalCategory = category === 'rental';
+        // Billed but held unpaid by a Draft dispute on other units — shown amber, not covered.
+        const draftHold = category === 'rental' ? getDraftDisputeHold(reg, (u.unitId || u.id || '').toString().trim().toLowerCase()) : null;
+        const hasRentalCategory = category === 'rental' && !draftHold;
         const hasCreditCategory = category === 'credit';
 
         // Per-period for a quarterly invoice (see getRegistryCoveragePeriods) — a unit only
@@ -6940,6 +7003,8 @@ function renderUnitOverview(){
                 // Track rental coverage for count
                 if(hasRentalCategory){
                   coveredDays.set(day, (coveredDays.get(day) || 0) + 1);
+                } else if(draftHold){
+                  heldDays.set(day, reg.wdNumber || '');
                 }
 
                 // Track credit coverage separately
@@ -7026,6 +7091,13 @@ function renderUnitOverview(){
           square.style.borderColor = '#16a34a';
           square.style.color = '#15803d';
           square.style.fontWeight = '600';
+        } else if(heldDays.has(d) && !isDisabled){
+          // Amber: billed on an invoice held unpaid in Draft by a dispute on other units
+          square.style.backgroundColor = '#fef3c7';
+          square.style.border = '1px dashed #f59e0b';
+          square.style.color = '#92400e';
+          square.style.fontWeight = '600';
+          square.title = 'Draft hold — billed on WD ' + heldDays.get(d) + ' but unpaid (Draft, not in line for payment) because of a dispute on other units; this period goes to Accruals';
         } else if(isDisabled){
           // White square on red background for disabled periods with no coverage
           square.style.backgroundColor = '#ffffff';
@@ -12275,6 +12347,11 @@ function buildUnitCoverageGrid(unit, gridId, popupId, interactive) {
         sq.style.background = '#14532d';
         sq.style.color = '#4ade80';
         sq.style.border = '1px solid #166534';
+      } else if(dayState.held){
+        sq.style.background = '#451a03';
+        sq.style.color = '#fbbf24';
+        sq.style.border = '1px dashed #f59e0b';
+        tdDay.title = `Billed on WD ${dayState.heldWd} in Draft (not in line for payment) because of a dispute on other units, and unpaid — not covered for accruals until the dispute entry is Approved or marked Paid`;
       } else {
         sq.style.background = '#111827';
         sq.style.color = '#374151';
@@ -12424,7 +12501,13 @@ function getDayState(unitIdNorm, y, m, d, registries, invoices, unit){
         cat = inv ? String(inv.category||'').toLowerCase() : '';
       }
 
-      if(cat === 'rental'){ result.rentalCount++; result.covered = true; }
+      // A rental invoice held in Draft by a dispute on other units isn't coverage for this one
+      // (see getDraftDisputeHold) — flagged separately so the calendar can show why.
+      if(cat === 'rental'){
+        const hold = getDraftDisputeHold(reg, unitIdNorm);
+        if(hold){ result.held = true; result.heldWd = hold.wdInvoiceNum || reg.wdNumber || ''; }
+        else { result.rentalCount++; result.covered = true; }
+      }
       if(cat === 'credit'){ result.credit = true; }
     });
   });
@@ -12728,6 +12811,8 @@ function computeUnitMissingPeriods(unit, rangeStart, rangeEnd, excludeAccrualId)
         cat = inv ? String(inv.category||'').toLowerCase() : '';
       }
       if(cat !== 'rental') return null;
+      // Billed but held unprocessed by a Draft dispute on other units — not coverage yet.
+      if(getDraftDisputeHold(reg, unitIdNorm)) return null;
       const sp = String(reg.periodStart).split('-'), ep = String(reg.periodEnd).split('-');
       if(sp.length < 3 || ep.length < 3) return null;
       return {
@@ -13268,7 +13353,7 @@ function renderAccrualsMissingPeriods(forceRecompute){
       const status = (unit.status || 'Operational').toString();
       periods.forEach(p => {
         const days = Math.round((p.end - p.start) / 86400000) + 1;
-        rows.push({ unitId: uid, lease: unit.lease || '', supplier: unit.supplier || '', costCenter: unit.costCenter || '', status, start: p.start, end: p.end, days });
+        rows.push({ unitId: uid, lease: unit.lease || '', supplier: unit.supplier || '', costCenter: unit.costCenter || '', status, start: p.start, end: p.end, days, heldWds: getDraftHeldWdsInPeriod(unit, p.start, p.end) });
       });
     });
 
@@ -13428,6 +13513,15 @@ function renderAccrualsMissingPeriods(forceRecompute){
     tdStatus.style.cssText = `padding:4px 6px;font-weight:600;color:${r.status.toLowerCase() === 'disabled' ? '#dc2626' : '#15803d'};`;
     tr.appendChild(tdStatus);
     const tdPeriod = document.createElement('td'); tdPeriod.textContent = `${fmtMDY(r.start)} - ${fmtMDY(r.end)}`; tdPeriod.style.padding = '4px 6px';
+    // Billed on an invoice held in Draft by a dispute on other units (see getDraftDisputeHold).
+    if(r.heldWds && r.heldWds.length){
+      tr.style.boxShadow = 'inset 3px 0 0 #f59e0b';
+      const tag = document.createElement('span');
+      tag.textContent = 'Draft hold · WD ' + r.heldWds.join(', ');
+      tag.style.cssText = 'margin-left:6px;padding:0 5px;border-radius:4px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-size:10px;font-weight:700;white-space:nowrap;';
+      tag.title = 'Billed on WD ' + r.heldWds.join(', ') + ', but that invoice is in Draft (uploaded to Workday, not in line for payment) because of a dispute on other units and is unpaid, so this period is not covered yet. It leaves this list once the dispute entry is Approved or marked Paid. (Unpaid periods of 7 days or less are voided and never listed.)';
+      tdPeriod.appendChild(tag);
+    }
     tr.appendChild(tdPeriod);
     const tdDays = document.createElement('td'); tdDays.textContent = r.days; tdDays.style.cssText = 'padding:4px 6px;text-align:right;';
     tr.appendChild(tdDays);
@@ -13887,7 +13981,7 @@ function refreshAccrualsRowsForUnit(unit){
   const status = (unit.status || 'Operational').toString();
   const newRows = periods.map(p => {
     const days = Math.round((p.end - p.start) / 86400000) + 1;
-    return { unitId: uid, lease: unit.lease || '', supplier: unit.supplier || '', costCenter: unit.costCenter || '', status, start: p.start, end: p.end, days };
+    return { unitId: uid, lease: unit.lease || '', supplier: unit.supplier || '', costCenter: unit.costCenter || '', status, start: p.start, end: p.end, days, heldWds: getDraftHeldWdsInPeriod(unit, p.start, p.end) };
   });
   _accrualsMissingRowsCache.rows = _accrualsMissingRowsCache.rows.concat(applyAccrualHistoryToRows(newRows));
 
@@ -15395,6 +15489,7 @@ function makeAccrualDayCoveredCheck(unitKey){
         const inv = (state.invoices || []).find(i => accrualAdjUnitKey(i.wdNumber) === accrualAdjUnitKey(reg.wdNumber));
         cat = inv ? String(inv.category || '').toLowerCase() : '';
       }
+      if(cat === 'rental' && getDraftDisputeHold(reg, unitKey)) return null;
       return cat === 'rental' ? { start: pad(reg.periodStart), end: pad(reg.periodEnd) } : null;
     })
     .filter(p => p && p.start && p.end);
@@ -16466,6 +16561,12 @@ function renderInvoiceTrackingUnitBreakdown(){
     // simple "is this unit currently Disabled?" check misses: a unit that WAS disabled during
     // the invoice's period but has since been returned to service.
     const disputeFlag = unitRec ? computeUnitReturnDisputeFlag(unitRec, slice.from) : { flagged: false };
+    // Operational days on this invoice — the same count getDraftDisputeHold uses (the registry's
+    // own period), which decides the Draft hold colors (updateInvoiceTrackingDraftHoldRows).
+    if(unitRec){
+      const padIso = (iso) => { const p = String(iso || '').split('-'); return p.length < 3 ? '' : `${p[0]}-${p[1].padStart(2, '0')}-${p[2].padStart(2, '0')}`; };
+      row.dataset.operationalDays = String(draftHoldOperationalDays(unitRec, padIso(registry.periodStart), padIso(registry.periodEnd)));
+    }
     if(disputeFlag.flagged){
       row.style.background = '#fee2e2';
       const returnText = disputeFlag.stillDisabled
@@ -16497,6 +16598,7 @@ function renderInvoiceTrackingUnitBreakdown(){
     cb.addEventListener('change', () => {
       row.classList.toggle('selected', cb.checked);
       updateInvoiceTrackingDisputeAmountFromChecked();
+      updateInvoiceTrackingDraftHoldRows();
     });
     cbCell.appendChild(cb);
     row.appendChild(cbCell);
@@ -16544,6 +16646,13 @@ function renderInvoiceTrackingUnitBreakdown(){
       disabledDateCell.style.cssText = 'flex:1 1 220px;font-size:11px;color:#b91c1c;font-weight:600;white-space:nowrap;';
       row.appendChild(disabledDateCell);
     }
+
+    // Shown only while the row is on Draft hold (updateInvoiceTrackingDraftHoldRows).
+    row.dataset.baseBg = row.style.background || '';
+    const holdTag = document.createElement('div');
+    holdTag.className = 'itb-hold-tag';
+    holdTag.style.cssText = 'display:none;flex:1 1 220px;font-size:11px;font-weight:700;white-space:nowrap;';
+    row.appendChild(holdTag);
 
     rowsContainer.appendChild(row);
 
@@ -16603,8 +16712,72 @@ function renderInvoiceTrackingUnitBreakdown(){
     }
   });
 
+  const holdNote = document.createElement('div');
+  holdNote.className = 'itb-hold-note';
+  holdNote.style.cssText = 'display:none;margin-top:6px;padding:6px 10px;border-radius:6px;background:#f9fafb;border:1px solid #e5e7eb;color:#374151;font-size:12px;line-height:1.5;';
+  wrap.appendChild(holdNote);
+
   wrap.style.display = 'block';
+  updateInvoiceTrackingDraftHoldRows();
 }
+
+// While Invoice Status = Draft, the units NOT checked as disputed that were operational on this
+// invoice get one of three styles (same rule as getDraftDisputeHold):
+//   amber — unpaid, more than DRAFT_HOLD_MAX_VOID_DAYS days: billed but not paid, so its
+//           period goes to Accruals → Missing Periods;
+//   gray  — unpaid, DRAFT_HOLD_MAX_VOID_DAYS days or fewer: short period, accrual voided;
+//   green — Payment Status Paid: the period has been paid (covered).
+// Paid while in Draft also requires a credit memo for the Amount in Dispute.
+// Re-run on every checkbox / Invoice Status / Payment Status change.
+const DRAFT_HOLD_STYLES = {
+  held:  { bg: '#fef3c7', bar: '#f59e0b', color: '#92400e', label: 'Draft hold — unpaid: period shows in Accruals' },
+  short: { bg: '#f3f4f6', bar: '#9ca3af', color: '#4b5563', label: 'Draft hold — unpaid, short period: accrual voided' },
+  paid:  { bg: '#dcfce7', bar: '#16a34a', color: '#166534', label: 'Paid — period covered' }
+};
+function updateInvoiceTrackingDraftHoldRows(){
+  const wrap = qs('#itUnitAmountBreakdown'); if(!wrap) return;
+  const isDraft = ((qs('#itInvoiceStatus') || {}).value || '').trim().toLowerCase() === 'draft';
+  const isPaid = ((qs('#itPaymentStatus') || {}).value || '').trim().toLowerCase() === 'paid';
+  const groups = { held: [], short: [], paid: [] };
+  wrap.querySelectorAll('.unit-breakdown-row').forEach(row => {
+    const cb = row.querySelector('.itb-dispute-checkbox');
+    const opDays = Number(row.dataset.operationalDays) || 0;
+    let kind = null;
+    if(isDraft && !(cb && cb.checked) && opDays > 0){
+      kind = isPaid ? 'paid' : (opDays > DRAFT_HOLD_MAX_VOID_DAYS ? 'held' : 'short');
+    }
+    const st = kind ? DRAFT_HOLD_STYLES[kind] : null;
+    row.dataset.draftHold = kind || '';
+    row.style.background = st ? st.bg : (row.dataset.baseBg || '');
+    row.style.boxShadow = st ? `inset 3px 0 0 ${st.bar}` : '';
+    const tag = row.querySelector('.itb-hold-tag');
+    if(tag){
+      tag.style.display = st ? '' : 'none';
+      tag.style.color = st ? st.color : '';
+      tag.textContent = st ? `${st.label} (${opDays} operational day${opDays === 1 ? '' : 's'})` : '';
+    }
+    if(kind) groups[kind].push(row.dataset.unitId);
+  });
+  const note = wrap.querySelector('.itb-hold-note');
+  if(!note) return;
+  const lines = [];
+  const units = (list) => list.map(escapeHtml).join(', ');
+  if(groups.held.length) lines.push(`<div><span style="color:#92400e;font-weight:700;">■ Unpaid, not in dispute (${groups.held.length}):</span> ${units(groups.held)} — billed on this invoice but Draft is not in line for payment, so the period shows in Accruals → Missing Periods to be accrued until this entry is Approved or marked Paid.</div>`);
+  if(groups.short.length) lines.push(`<div><span style="color:#4b5563;font-weight:700;">■ Unpaid, ${DRAFT_HOLD_MAX_VOID_DAYS} days or less (${groups.short.length}):</span> ${units(groups.short)} — short period, no accrual needed (voided).</div>`);
+  if(groups.paid.length) lines.push(`<div><span style="color:#166534;font-weight:700;">■ Paid (${groups.paid.length}):</span> ${units(groups.paid)} — payment for the period has been made, so it is covered.</div>`);
+  if(isDraft && isPaid){
+    const disputeAmt = parseCurrency((qs('#itAmountInDispute') || {}).value || '') || 0;
+    lines.push(`<div style="margin-top:4px;color:#b91c1c;font-weight:700;">⚠ Credit memo required — this invoice was paid while in Draft, including the disputed amount${disputeAmt ? ' (' + escapeHtml(formatCurrency(disputeAmt.toFixed(2))) + ')' : ''}. Request a credit memo from the supplier to get that money back.</div>`);
+  }
+  note.style.display = lines.length ? '' : 'none';
+  note.innerHTML = lines.join('');
+}
+const itInvoiceStatusEl = qs('#itInvoiceStatus');
+if(itInvoiceStatusEl) itInvoiceStatusEl.addEventListener('change', updateInvoiceTrackingDraftHoldRows);
+const itPaymentStatusEl = qs('#itPaymentStatus');
+if(itPaymentStatusEl) itPaymentStatusEl.addEventListener('change', updateInvoiceTrackingDraftHoldRows);
+const itAmountInDisputeHoldEl = qs('#itAmountInDispute');
+if(itAmountInDisputeHoldEl) itAmountInDisputeHoldEl.addEventListener('input', updateInvoiceTrackingDraftHoldRows);
 
 // Returns the OTHER (non-currently-editing) invoice tracking entry already using this exact
 // WD Invoice Number, if any. One WD invoice can only ever have a single dispute-tracking
@@ -17172,6 +17345,13 @@ function renderInvoiceTrackingRows(){
         val = previewText(val);
       }
       td.textContent = val;
+      if(col.key === 'paymentStatus' && invoiceTrackingNeedsCreditMemo(r)){
+        const badge = document.createElement('span');
+        badge.textContent = 'Credit memo required';
+        badge.title = 'Paid while in Draft — the disputed amount was paid too. A credit memo is required to get that money back.';
+        badge.style.cssText = 'margin-left:6px;padding:1px 6px;border-radius:4px;background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;font-size:11px;font-weight:700;';
+        td.appendChild(badge);
+      }
       tr.appendChild(td);
     });
 
@@ -17440,6 +17620,9 @@ if(invoiceTrackingForm){
       state.invoiceTracking.push(record);
       DB.saveInvoiceTracking(record).catch(e => console.error('Invoice Tracking save error:', e));
     }
+    // Invoice Status / disputed units decide Draft holds (getDraftDisputeHold) — recompute
+    // Missing Periods the next time it's shown.
+    _accrualsMissingRowsCache = null;
 
     renderInvoiceTrackingTable();
     if(typeof renderRegistries === 'function') renderRegistries();
@@ -17778,7 +17961,7 @@ function renderInvoiceTrackingDetailModal(record){
       ['Amount in Dispute', record.amountInDispute ? formatCurrency(record.amountInDispute) : '—'],
       ['Amount Due', formatCurrency(record.amountDue || 0)],
       ['Invoice Status', record.invoiceStatus || '—'],
-      ['Payment Status', record.paymentStatus || '—'],
+      ['Payment Status', (record.paymentStatus || '—') + (invoiceTrackingNeedsCreditMemo(record) ? ' — ⚠ Credit memo required' : '')],
       ['From Date', formatDate(record.fromDate) || '—'],
       ['To Date', formatDate(record.toDate) || '—'],
       ['Cost Center', record.costCenter || '—']
@@ -18014,6 +18197,7 @@ if(itDetailDeleteBtn){
     if(!confirm('Delete this tracked invoice entry?')) return;
     try{ if(record.id) await DB.deleteInvoiceTracking(record.id); }catch(e){ console.error('Invoice Tracking delete error:', e); }
     state.invoiceTracking = (state.invoiceTracking || []).filter(x => x !== record);
+    _accrualsMissingRowsCache = null; // a removed Draft dispute releases its hold
     closeInvoiceTrackingDetailModal();
     renderInvoiceTrackingTable();
     if(typeof renderRegistries === 'function') renderRegistries();
@@ -18066,6 +18250,7 @@ function startEditingInvoiceTrackingRecord(record){
   updateInvoiceTrackingAmountDue();
   const invStatus = qs('#itInvoiceStatus'); if(invStatus) invStatus.value = record.invoiceStatus || '';
   const payStatus = qs('#itPaymentStatus'); if(payStatus) payStatus.value = record.paymentStatus || '';
+  updateInvoiceTrackingDraftHoldRows();
   const descField = qs('#itDescriptionOfIssue'); if(descField) descField.value = record.descriptionOfIssue || '';
   const reqField = qs('#itRequest'); if(reqField) reqField.value = record.request || '';
   const statusField = qs('#itStatus'); if(statusField) statusField.value = record.status || '';

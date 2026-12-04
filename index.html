@@ -9,7 +9,7 @@
   <meta http-equiv="Expires" content="0">
   <title>AGI Vehicle Lease Management v11.5</title>
   <link rel="icon" type="image/png" href="AGI-Standard-logo-Blue-2025 2.png">
-  <link rel="stylesheet" href="styles.css?v=11.96">
+  <link rel="stylesheet" href="styles.css?v=11.98">
 </head>
 <body>
   <header>
@@ -456,6 +456,7 @@
                       <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#dc2626;border-radius:2px;"></div>Disabled</div>
                       <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#1e2535;border:1px solid #374151;border-radius:2px;"></div>Pending</div>
                       <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#581c87;border:1px solid #a855f7;border-radius:2px;"></div>Manual coverage</div>
+                      <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;" title="Billed on an invoice that is in Draft (uploaded to Workday, not in line for payment) because of a dispute on other units, and not paid. Not covered: the period goes to Accruals. Unpaid periods of 7 days or less are voided (no accrual)."><div style="width:12px;height:12px;background:#451a03;border:1px dashed #f59e0b;border-radius:2px;"></div>Draft hold (unpaid)</div>
                     </div>
                     <div id="accrualsPanelGrid" class="no-native-scrollbar" style="overflow-x:auto;"></div>
                     <div id="accrualsPanelPopup" style="display:none;margin-top:12px;background:#161b27;border:1px solid #1e2535;border-radius:10px;padding:14px;"></div>
@@ -1640,6 +1641,7 @@
           <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#dc2626;border-radius:2px;"></div>Disabled</div>
           <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#1e2535;border:1px solid #374151;border-radius:2px;"></div>Pending</div>
           <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#581c87;border:1px solid #a855f7;border-radius:2px;"></div>Manual coverage</div>
+          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;" title="Billed on an invoice that is in Draft (uploaded to Workday, not in line for payment) because of a dispute on other units, and not paid. Not covered: the period goes to Accruals. Unpaid periods of 7 days or less are voided (no accrual)."><div style="width:12px;height:12px;background:#451a03;border:1px dashed #f59e0b;border-radius:2px;"></div>Draft hold (unpaid)</div>
         </div>
         <!-- Grid -->
         <div id="unitDetailGrid" style="overflow-x:auto;"></div>
@@ -1702,6 +1704,11 @@
             <div style="display:flex;align-items:center;gap:12px;">
               <div style="width:28px;height:28px;border:2px solid #a855f7;border-radius:4px;display:flex;align-items:center;justify-content:center;background:#f3e8ff;color:#6b21a8;font-weight:600;">1</div>
               <div><strong>Manual Coverage</strong> — purple highlight; an operator confirmed no invoice is expected for this day (Accruals coverage panel)</div>
+            </div>
+            <!-- Draft hold (amber, dashed): billed on a Draft dispute invoice, unit not in dispute, unpaid -->
+            <div style="display:flex;align-items:center;gap:12px;">
+              <div style="width:28px;height:28px;border:1px dashed #f59e0b;border-radius:4px;display:flex;align-items:center;justify-content:center;background:#fef3c7;color:#92400e;font-weight:600;flex-shrink:0;">1</div>
+              <div><strong>Draft Hold (unpaid)</strong> — amber, dashed border; the unit is billed on an invoice that's in Draft (uploaded to Workday but not in line for payment) because of a dispute on other units. It is <em>not</em> covered and the period goes to Accruals. Periods of 7 days or less are voided (no accrual). Once the dispute entry is <strong>Paid</strong> (green) or Approved, the period counts as covered again. Paid while in Draft also means a credit memo is required for the disputed amount.</div>
             </div>
           </div>
         </div>
@@ -1786,10 +1793,10 @@
     </div>
   </div>
 
-  <script src="db.js?v=11.96"></script>
-  <script src="app.js?v=11.96"></script>
-  <script src="pdfImport.js?v=11.96"></script>
-  <script src="unitIdCorrection.js?v=11.96"></script>
-  <script src="tasks.js?v=11.96"></script>
+  <script src="db.js?v=11.98"></script>
+  <script src="app.js?v=11.98"></script>
+  <script src="pdfImport.js?v=11.98"></script>
+  <script src="unitIdCorrection.js?v=11.98"></script>
+  <script src="tasks.js?v=11.98"></script>
 </body>
 </html>
