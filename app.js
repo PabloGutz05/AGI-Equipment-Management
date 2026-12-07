@@ -6113,7 +6113,13 @@ function isDateInDisabledPeriod(year, month, day, disabledPeriods){
 // in this app) and how many of those days the unit was Disabled — used to pro-rate an Invoice
 // Dispute Tracking amount down to just the days actually affected, rather than disputing the
 // unit's whole invoiced amount for a period it was only partly out of service for.
+// "2026-6-1" → "2026-06-01" (an unpadded ISO date is an Invalid Date in Chrome).
+function normalizeIsoDate(iso){
+  const p = String(iso || '').trim().split('-');
+  return p.length < 3 ? String(iso || '').trim() : `${p[0]}-${p[1].padStart(2, '0')}-${p[2].slice(0, 2).padStart(2, '0')}`;
+}
 function computeDisabledDaysInPeriod(unit, fromIso, toIso){
+  fromIso = normalizeIsoDate(fromIso); toIso = normalizeIsoDate(toIso);
   if(!fromIso || !toIso) return { totalDays: 0, disabledDays: 0 };
   const from = new Date(fromIso + 'T00:00:00');
   const to = new Date(toIso + 'T00:00:00');
@@ -16394,51 +16400,80 @@ function getInvoiceTrackingCostCenterSummary(){
 // day-math would run against the WRONG month's dates, landing on $0 with no error). A dispute is
 // specifically about days the unit was DISABLED but still invoiced for, so each period's charge
 // scales down to its own disabled-day overlap — a period the unit was disabled for ENTIRELY
-// naturally resolves to its full charge; one it was never disabled in at all resolves to 0. Tax
-// is never itself pro-rated directly — it's expressed as the % it represents of that SAME
-// period's own charge (taxRate = tax / charge), applied to that period's own disputed portion.
+// naturally resolves to its full charge; one it was never disabled in at all resolves to 0.
 //
-// Other Charges (Freight, Gasoline, etc.) are handled completely differently: NEVER prorated by
-// day at all, and only counted when the operator has explicitly checked that specific line's own
-// checkbox (`sub.disputed`, or `otherSelected` for a legacy lump with no named breakdown) — a
-// flat charge like Freight is typically owed in FULL the moment the unit operated for any part of
-// the period, or fully disputable if it wasn't there for any of it, which is the operator's own
-// judgment call per charge, not something day-math can decide. A checked charge counts at its
-// FULL amount plus its own tax (each subcharge can carry a different tax rate than the others or
-// any charge period, so each is added at its own rate, never blended).
-function computeUnitDisputeShare(unitId, chargePeriods, otherVal, otherChargeDetails, otherSelected){
+// Other Charges (Freight, Gasoline, etc.) count only when the operator has checked that line's
+// own checkbox (`sub.disputed`, or `otherSelected` for a legacy lump with no named breakdown).
+//
+// RULE (per-day, same as Accruals): a disputed unit owes only the days it was operational in the
+// invoice period. The rent and each checked Other Charge are turned into a per-day rate (amount ÷
+// days in the period) and only the disabled days are disputed: that is the unit's disputed
+// SUBTOTAL. Tax is NOT a per-day charge: when a line carries tax, its rate is backed out of the
+// unit's own invoice line (tax ÷ amount) and multiplied by that line's disputed amount. Subtotal
+// and tax are rounded to cents per unit. The operational days stay in Amount Due. An unchecked Other
+// Charge is not disputed at all (fully due); on a unit never disabled in the period, a checked
+// Other Charge is disputed in full. The return (disable) date is read per unit.
+//
+// When the invoice has no per-unit charge for a disabled stretch of this unit, `unpriced` is set:
+// that part can't be calculated and is left for the operator to enter from the invoice PDF.
+function computeUnitDisputeBreakdown(unitId, chargePeriods, otherVal, otherChargeDetails, otherSelected){
   const periods = Array.isArray(chargePeriods) ? chargePeriods : [];
   const other = parseCurrency(otherVal || '') || 0;
   const details = Array.isArray(otherChargeDetails) ? otherChargeDetails : [];
+  const result = { total: 0, subtotal: 0, tax: 0, totalDays: 0, disabledDays: 0, unpriced: false };
+  // One invoice line of this unit: `disputed` of its `amount` goes to the subtotal; when the line
+  // carries tax, its rate (tax ÷ amount) is applied to that disputed part.
+  const addLine = (amount, tax, disputed) => {
+    if(!(amount > 0) || !(disputed > 0)) return;
+    result.subtotal += disputed;
+    if(tax > 0) result.tax += disputed * (tax / amount);
+  };
 
-  let total = 0;
+  const unitRec = (state.units || []).find(u => (u.unitId || u.id || '').toString().trim().toLowerCase() === (unitId || '').toString().trim().toLowerCase()) || null;
+  if(!unitRec) return result;
 
-  const unitRec = periods.length ? (state.units || []).find(u => (u.unitId || u.id || '').toString().trim().toLowerCase() === (unitId || '').toString().trim().toLowerCase()) : null;
-  if(unitRec){
-    periods.forEach(cp => {
-      const charge = parseCurrency(cp.charge || '') || 0;
-      if(!charge) return;
-      const tax = parseCurrency(cp.tax || '') || 0;
-      const { totalDays, disabledDays } = computeDisabledDaysInPeriod(unitRec, cp.periodFrom, cp.periodTo);
-      if(totalDays <= 0) return;
-      const disputedCharge = charge * (disabledDays / totalDays);
-      const chargeTaxRate = tax / charge;
-      total += disputedCharge + (disputedCharge * chargeTaxRate);
-    });
-  }
+  periods.forEach(cp => {
+    const { totalDays, disabledDays } = computeDisabledDaysInPeriod(unitRec, cp.periodFrom, cp.periodTo);
+    if(totalDays <= 0) return;
+    result.totalDays += totalDays;
+    result.disabledDays += disabledDays;
+    if(!disabledDays) return;
+    const charge = parseCurrency(cp.charge || '') || 0;
+    if(!charge){
+      // Invoice registered without this unit's per-unit charge (registered before AGIVLM stored
+      // unit detail). Not estimated: the operator fills the invoice or enters the amount by hand.
+      result.unpriced = true;
+      return;
+    }
+    // Rent is prorated by day; its tax is not: the rate is backed out of this unit's own invoice
+    // line (tax ÷ charge) and applied to the disputed rent.
+    addLine(charge, parseCurrency(cp.tax || '') || 0, (charge / totalDays) * disabledDays);
+  });
 
+  // Selected Other Charges: prorated by the same disabled-day share as the rent when the unit was
+  // returned during the period; each keeps its own tax rate (tax ÷ amount of that line). On a unit
+  // never disabled in it, a checked charge is a billing-error dispute and counts in full.
+  const share = result.disabledDays > 0 ? result.disabledDays / result.totalDays : 1;
   if(details.length > 0){
     details.forEach(sub => {
       if(!sub.disputed) return;
       const subAmt = parseCurrency(sub.amount || '') || 0;
-      const subTax = parseCurrency(sub.tax || '') || 0;
-      total += subAmt + subTax;
+      addLine(subAmt, parseCurrency(sub.tax || '') || 0, subAmt * share);
     });
   } else if(other && otherSelected){
-    total += other;
+    // Legacy lump with no breakdown: its tax is unknown, so the amount is taken as is.
+    addLine(other, 0, other * share);
   }
 
-  return total;
+  // Unit subtotal and unit tax are each rounded to cents, as on an invoice.
+  const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+  result.subtotal = round2(result.subtotal);
+  result.tax = round2(result.tax);
+  result.total = round2(result.subtotal + result.tax);
+  return result;
+}
+function computeUnitDisputeShare(unitId, chargePeriods, otherVal, otherChargeDetails, otherSelected){
+  return computeUnitDisputeBreakdown(unitId, chargePeriods, otherVal, otherChargeDetails, otherSelected).total;
 }
 
 // Checking/unchecking a unit's dispute box, or any of its individual Other Charge checkboxes,
@@ -16578,8 +16613,10 @@ function renderInvoiceTrackingUnitBreakdown(){
         // prorated against its own dates) — Other Charges are never auto-included now (see the
         // per-charge checkboxes below), so they're deliberately left out of this starting-point
         // number too.
-        const estAmount = computeUnitDisputeShare(uid, row._chargePeriods, '', [], false);
-        row.title = `${returnText} — invoice period ${formatDate(slice.from) || slice.from} – ${formatDate(slice.to) || slice.to} — disabled ${disabledDays} of ${totalDays} day(s) in it → charge-only dispute estimate: ${formatCurrency(estAmount.toFixed(2))} (tax included proportionally; review each Other Charge below individually)`;
+        const est = computeUnitDisputeBreakdown(uid, row._chargePeriods, '', [], false);
+        const estNote = est.unpriced ? ' — ⚠ this invoice has no per-unit charge for this unit, so its disabled days are NOT in the sum: enter the amount from the invoice PDF (or fill the invoice\'s unit detail and Refresh Data)' : '';
+        row.title = `${returnText} — invoice period ${formatDate(slice.from) || slice.from} – ${formatDate(slice.to) || slice.to} — operational ${totalDays - disabledDays} / disabled ${disabledDays} of ${totalDays} day(s) → rent for the disabled days ${formatCurrency(est.subtotal.toFixed(2))}${est.tax > 0 ? ` + tax ${formatCurrency(est.tax.toFixed(2))} (${(est.tax / est.subtotal * 100).toFixed(2)}% backed out of this unit's invoice line)` : ' (no tax on this unit)'} = ${formatCurrency(est.total.toFixed(2))} (checked Other Charges are prorated the same way, each at its own tax rate)${estNote}`;
+        if(est.unpriced) row.dataset.missingCharge = '1';
       } else if(!slice.from || !slice.to){
         // Safety net: this unit's own invoice period couldn't be resolved at all (both
         // getRegistryCoveragePeriods' own fallbacks AND the registry's overall periodStart/
@@ -16645,6 +16682,12 @@ function renderInvoiceTrackingUnitBreakdown(){
         : `Disabled: ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom} — Returned: ${formatDate(disputeFlag.returnedDate) || disputeFlag.returnedDate}`;
       disabledDateCell.style.cssText = 'flex:1 1 220px;font-size:11px;color:#b91c1c;font-weight:600;white-space:nowrap;';
       row.appendChild(disabledDateCell);
+      if(row.dataset.missingCharge){
+        const estCell = document.createElement('div');
+        estCell.textContent = '⚠ No per-unit charge on this invoice — not in the sum; enter the amount from the invoice PDF';
+        estCell.style.cssText = 'flex:1 1 260px;font-size:11px;color:#b45309;font-weight:600;white-space:nowrap;';
+        row.appendChild(estCell);
+      }
     }
 
     // Shown only while the row is on Draft hold (updateInvoiceTrackingDraftHoldRows).
@@ -16683,7 +16726,7 @@ function renderInvoiceTrackingUnitBreakdown(){
       const subRow = document.createElement('div');
       subRow.className = rowIdx % 2 === 0 ? 'unit-breakdown-row-even' : 'unit-breakdown-row-odd';
       subRow.style.cssText = 'display:flex;gap:6px;align-items:center;padding:2px 0 2px 20px;font-size:11px;color:#6b7280;';
-      const subCb = mkSubchargeCheckbox('Include this charge in the dispute — full amount, not prorated by day (a flat charge like Freight is either owed in full or fully disputable, not something to split by days)');
+      const subCb = mkSubchargeCheckbox('Include this charge in the dispute — prorated by day like the rent: only the disabled days are disputed, the operational days stay due (its own tax included)');
       const descNote = sub.description ? ` <span style="font-style:italic;">— ${escapeHtml(sub.description)}</span>` : '';
       const label = document.createElement('span');
       label.style.cssText = 'flex:1 1 auto;';
@@ -16700,7 +16743,7 @@ function renderInvoiceTrackingUnitBreakdown(){
       const subRow = document.createElement('div');
       subRow.className = rowIdx % 2 === 0 ? 'unit-breakdown-row-even' : 'unit-breakdown-row-odd';
       subRow.style.cssText = 'display:flex;gap:6px;align-items:center;padding:2px 0 2px 20px;font-size:11px;color:#6b7280;';
-      const subCb = mkSubchargeCheckbox('Include Other Charges in the dispute — full amount, not prorated by day');
+      const subCb = mkSubchargeCheckbox('Include Other Charges in the dispute — prorated by day like the rent (only the disabled days are disputed)');
       const label = document.createElement('span');
       label.style.cssText = 'flex:1 1 auto;';
       label.innerHTML = `<span style="color:#9ca3af;">↳</span> Other Charges`;
@@ -18333,13 +18376,22 @@ function recomputeInvoiceTrackingRecordFromSource(record){
   // ones were previously selected (carried over just above). Refreshing must never silently
   // drift from that same formula.
   const unitAmountDetailsByUnit = new Map(record.unitAmountDetails.map(d => [(d.unit || '').toString().trim().toLowerCase(), d]));
+  // A disputed unit the formula can't price (no per-unit charge on the invoice, not on it at all,
+  // or nothing for the formula to dispute) means the saved amount was entered by hand: keep it, only Amount Due
+  // is re-derived. Once the invoice's unit detail is filled, the formula takes over again.
+  let needsManual = false;
   const recomputedDispute = (record.unitsInDispute || []).reduce((sum, uid) => {
     const key = (uid || '').toString().trim().toLowerCase();
-    if(!sourceByUnit.has(key)) return sum;
+    if(!sourceByUnit.has(key)){ needsManual = true; return sum; }
     const saved = unitAmountDetailsByUnit.get(key);
-    return sum + computeUnitDisputeShare(uid, saved.chargePeriods, saved.other, saved.otherChargeDetails, saved.otherSelected);
+    const b = computeUnitDisputeBreakdown(uid, saved.chargePeriods, saved.other, saved.otherChargeDetails, saved.otherSelected);
+    // Unpriced, or checked yet $0 by formula (e.g. a wrong-rate dispute on a unit never returned).
+    if(b.unpriced || !(b.total > 0)) needsManual = true;
+    return sum + b.total;
   }, 0);
-  record.amountInDispute = recomputedDispute ? recomputedDispute.toFixed(2) : '';
+  if(!(needsManual && (parseCurrency(record.amountInDispute || '') || 0) > 0)){
+    record.amountInDispute = recomputedDispute ? recomputedDispute.toFixed(2) : '';
+  }
   const invoiceAmountNum = parseCurrency(record.invoiceAmount || '') || 0;
   const amountInDisputeNum = parseCurrency(record.amountInDispute || '') || 0;
   const dueNum = invoiceAmountNum - amountInDisputeNum;
