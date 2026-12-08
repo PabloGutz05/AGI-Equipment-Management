@@ -37,6 +37,12 @@
     return pdfjsLibPromise;
   }
 
+  // Today's date (local, YYYY-MM-DD) — the Submitted date a new registration starts with.
+  function todayIsoLocal(){
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  }
+
   // Reconstructs visual text rows from pdf.js's flat, position-only text items: group items
   // whose baseline (y) is within a couple points of each other, then join left-to-right.
   async function extractRows(pdf){
@@ -1115,6 +1121,8 @@
     delete form.dataset.editing; delete form.dataset.editingGroupIds;
     if(typeof exitInvoiceReplaceMode === "function") exitInvoiceReplaceMode();
     if(typeof resetInvoiceQuarterlyPeriods === 'function') resetInvoiceQuarterlyPeriods();
+    // form.reset() blanks Submitted — a new registration is submitted today.
+    const submittedInput = qs('#invoiceSubmitted'); if(submittedInput) submittedInput.value = todayIsoLocal();
 
     const docInput = qs('#invoiceDoc'); if(docInput) docInput.value = header.docNumber || '';
     const pStart = qs('#invoicePeriodStart'); if(pStart) pStart.value = _reviewData.overallFrom || '';
@@ -1229,6 +1237,8 @@
     delete form.dataset.editing; delete form.dataset.editingGroupIds;
     if(typeof exitInvoiceReplaceMode === "function") exitInvoiceReplaceMode();
     if(typeof resetInvoiceQuarterlyPeriods === 'function') resetInvoiceQuarterlyPeriods();
+    // form.reset() blanks Submitted — a new registration is submitted today.
+    const submittedInput = qs('#invoiceSubmitted'); if(submittedInput) submittedInput.value = todayIsoLocal();
 
     const docInput = qs('#invoiceDoc'); if(docInput) docInput.value = header.docNumber || '';
     const pStart = qs('#invoicePeriodStart'); if(pStart) pStart.value = ''; // not printed on this invoice -- operator fills in
@@ -1540,6 +1550,8 @@
     if(typeof resetInvoiceQuarterlyPeriods === 'function') resetInvoiceQuarterlyPeriods();
 
     const setVal = (sel, v) => { const el = qs(sel); if(el) el.value = v || ''; };
+    // form.reset() blanks Submitted — a new registration is submitted today.
+    setVal('#invoiceSubmitted', todayIsoLocal());
     setVal('#invoiceDoc', header.docNumber);
     setVal('#invoicePeriodStart', built.overallFrom);
     setVal('#invoicePeriodEnd', built.overallTo);
@@ -1555,7 +1567,6 @@
     if(typeof renderInvoiceLeaseDetailTable === 'function') renderInvoiceLeaseDetailTable();
     if(typeof syncInvoiceUnitOptions === 'function') syncInvoiceUnitOptions(leases, built.matchedUnitIds);
     if(typeof updateInvoiceAddPeriodAvailability === 'function') updateInvoiceAddPeriodAvailability();
-    // Selecting leases pre-fills Submitted with today, which is what a new registration wants.
 
     // General Charges ride with Period 1's table (set before it renders).
     if(typeof setUnitBreakdownGeneralCharges === 'function') setUnitBreakdownGeneralCharges('invoiceUnitBreakdown', general);
