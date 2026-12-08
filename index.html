@@ -9,7 +9,7 @@
   <meta http-equiv="Expires" content="0">
   <title>AGI Vehicle Lease Management v11.5</title>
   <link rel="icon" type="image/png" href="AGI-Standard-logo-Blue-2025 2.png">
-  <link rel="stylesheet" href="styles.css?v=11.98">
+  <link rel="stylesheet" href="styles.css?v=11.99">
 </head>
 <body>
   <header>
@@ -331,6 +331,31 @@
             <div style="margin-top:14px;display:flex;gap:8px;">
               <button type="button" id="tcrUpdateSaveBtn" class="btn-primary" disabled>Save Changes</button>
               <button type="button" id="tcrUpdateCancelBtn">Cancel</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Fortbrand Services lease GSE invoices ("RPM Posted Invoice RI…"): same flow as the TCR
+             reader above — drop the PDF, review the parsed per-unit amounts, Send to Registration.
+             See parseFortbrandRows / buildFortbrand / sendToRegistrationFortbrand in pdfImport.js. -->
+        <div class="invoice-registration-block">
+          <h3 class="invoice-registration-block-title">Fortbrand Services, LLC — ATS PDF Reader Processor</h3>
+          <p class="small-muted" style="margin-top:-6px;">Lease GSE invoices (RPM Posted Invoice RI…): each unit's rent and its own tax, the extra charges listed under it (Freight, Refurb…) as named Other Charges with their own tax, and charges not tied to a unit as General Charges. Each billed date range becomes a period.</p>
+          <div id="fbImportDropZone" role="button" tabindex="0" style="border:2px dashed #cbd5e1;border-radius:8px;padding:22px 16px;text-align:center;background:#f8fafc;color:#475569;font-size:13px;cursor:pointer;margin-bottom:10px;transition:background .15s,border-color .15s;">
+            <strong>Drop the Fortbrand invoice PDF here</strong> or click to browse
+            <div id="fbImportDropFileName" class="small-muted" style="margin-top:4px;"></div>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <input type="file" id="fbImportFile" accept="application/pdf" style="display:none;">
+            <button type="button" id="fbImportClearBtn">Clear</button>
+            <span id="fbImportStatus" class="small-muted"></span>
+          </div>
+          <div id="fbImportReview" style="margin-top:16px;display:none;">
+            <div id="fbImportHeaderInfo" style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px;font-size:13px;"></div>
+            <div id="fbImportWarnings" style="margin-bottom:12px;"></div>
+            <div id="fbImportTableWrap" style="overflow-x:auto;"></div>
+            <div style="margin-top:14px;">
+              <button type="button" id="fbImportSendBtn" class="btn-primary">Send to Registration</button>
             </div>
           </div>
         </div>
@@ -1807,10 +1832,10 @@
     </div>
   </div>
 
-  <script src="db.js?v=11.98"></script>
-  <script src="app.js?v=11.98"></script>
-  <script src="pdfImport.js?v=11.98"></script>
-  <script src="unitIdCorrection.js?v=11.98"></script>
-  <script src="tasks.js?v=11.98"></script>
+  <script src="db.js?v=11.99"></script>
+  <script src="app.js?v=11.99"></script>
+  <script src="pdfImport.js?v=11.99"></script>
+  <script src="unitIdCorrection.js?v=11.99"></script>
+  <script src="tasks.js?v=11.99"></script>
 </body>
 </html>

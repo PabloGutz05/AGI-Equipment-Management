@@ -442,90 +442,169 @@
   }
 
   // ---- Fortbrand Services: lease GSE invoice ("RPM Posted Invoice RI…") ----
-  // Header: "Invoice Number: RI18747", "Invoice Date: 10/1/2025", "Contract No. 20088-06".
-  // Each billed line is "<description> MM/DD/YY-MM/DD/YY <periods> <qty> <unit price> <total>";
-  // a unit line is followed (before the next line) by "Unit No. 5151 (SN: 8294)". Lines with no
-  // Unit No. (e.g. "TRANSPORTATION (EQUIPMENT)") are invoice-level extra charges. Totals sit in
-  // the summary block: "Subtotal: 5,432.98", "Total Sales Tax: 488.97", "Total USD: 5,921.95".
+  // Header: "Invoice Number: RI37913", "Invoice Date: 12/1/2026", "Contract No. 1005-070".
+  // Each billed line reads "<description> MM/DD/YY-MM/DD/YY <periods> <qty> [<unit price>
+  // <total price> [<tax>]]". The end date is often wrapped onto the next text row together with
+  // the rest of the description ("ENGINE, W/CRJ HANDRAILS 12/31/26"). A unit's rent line is
+  // followed by "Unit No. 480540 (SN: 4121)"; the lines after it without a Unit No. (FREIGHT,
+  // REFURB COST…) are that unit's own extra charges, up to the next unit's line. A line printed
+  // before any unit isn't tied to one and becomes an invoice-level General Charge. Lines with no
+  // price (e.g. "REFURB COST" at no charge) bill nothing and are only listed for review.
+  // Newer invoices print each line's own Tax Amount; older ones only the invoice's Total Sales
+  // Tax, which is then split equally between the unit lines. Totals sit in the summary block:
+  // "Subtotal: 1,733.00", "Total Sales Tax: 129.98", "Total USD: 1,862.98".
   function fortbrandDate(s){
     const m = (s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
     if(!m) return '';
     const y = m[3].length === 2 ? '20' + m[3] : m[3];
     return y + '-' + m[1].padStart(2,'0') + '-' + m[2].padStart(2,'0');
   }
-  const FORTBRAND_LINE_RE = /^(.+?)\s+(\d{1,2}\/\d{1,2}\/\d{2,4})\s*-\s*(\d{1,2}\/\d{1,2}\/\d{2,4})\s+(-?[\d.,]+)\s+(-?[\d.,]+)\s+(-?[\d,]+\.\d{2})\s+(-?[\d,]+\.\d{2})$/;
+  const FB_DATE = '\\d{1,2}\\/\\d{1,2}\\/\\d{2,4}';
+  const FORTBRAND_LINE_RE = new RegExp('^(.+?)\\s+(' + FB_DATE + ')\\s*-\\s*(?:(' + FB_DATE + ')\\s+)?(-?\\d+(?:\\.\\d+)?)\\s+(-?\\d+(?:\\.\\d+)?)((?:\\s+-?[\\d,]+\\.\\d{2})*)\\s*$');
+  const FORTBRAND_TAIL_RE = new RegExp('^(.*?)\\s*(' + FB_DATE + ')$');
+  const FORTBRAND_UNIT_RE = /Unit No\.?\s*([^\s(]+)(?:\s*\(SN:\s*([^)]*?)\s*\))?/i;
+  const fortbrandNoise = t => /^Month\(s\)|^EACH\b|^Per Month$|^INVOICE$|US DOLLARS/i.test(t) || /:/.test(t);
 
   function parseFortbrandRows(rows){
     const num = s => parseFloat(String(s).replace(/,/g,''));
-    const header = { docNumber:'', leaseNumber:'', invoiceDateIso:'', subtotalAmount:null, tax:null, totalAmount:null, isCredit:false };
+    const joined = rows.join(' ');
+    const header = { docNumber:'', leaseNumber:'', invoiceDateIso:'', subtotalAmount:null, tax:null, totalAmount:null, isCredit: /credit\s+memo/i.test(joined) };
     rows.forEach(t => {
       let m;
-      if(!header.docNumber && (m = t.match(/Invoice Number:\s*(\S+)/i))) header.docNumber = m[1];
-      if(!header.invoiceDateIso && (m = t.match(/Invoice Date:\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/i))) header.invoiceDateIso = fortbrandDate(m[1]);
+      if(!header.docNumber && (m = t.match(/(?:Invoice|Credit Memo) Number:\s*(\S+)/i))) header.docNumber = m[1];
+      if(!header.invoiceDateIso && (m = t.match(/(?:Invoice|Credit Memo|Posting) Date:\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/i))) header.invoiceDateIso = fortbrandDate(m[1]);
       if(!header.leaseNumber && (m = t.match(/Contract No\.?\s*(\S+)/i))) header.leaseNumber = m[1];
       if(header.subtotalAmount === null && (m = t.match(/Subtotal:\s*(-?[\d,]+\.\d{2})/i))) header.subtotalAmount = num(m[1]);
       if(header.tax === null && (m = t.match(/Total Sales Tax:\s*(-?[\d,]+\.\d{2})/i))) header.tax = num(m[1]);
       if(header.totalAmount === null && (m = t.match(/Total USD:\s*(-?[\d,]+\.\d{2})/i))) header.totalAmount = num(m[1]);
     });
+    // A credit memo prints its amounts unsigned — they're credits.
+    const sign = n => (n === null || n === undefined) ? n : (header.isCredit ? -Math.abs(n) : n);
+    ['subtotalAmount','tax','totalAmount'].forEach(k => { header[k] = sign(header[k]); });
+
     const lines = [];
     for(let i = 0; i < rows.length; i++){
       const m = rows[i].match(FORTBRAND_LINE_RE);
       if(!m) continue;
-      // The Unit No. row comes after the line (possibly after a repeated page header when the
-      // line is last on a page) and before the next line's "Month(s)" header.
-      let unitNo = '', sn = '';
-      for(let j = i + 1; j < Math.min(rows.length, i + 15); j++){
-        if(FORTBRAND_LINE_RE.test(rows[j]) || /^Month\(s\)/i.test(rows[j]) || /US DOLLARS/i.test(rows[j])) break;
-        const um = rows[j].match(/Unit No\.?\s*([^\s(]+)(?:\s*\(SN:\s*([^)]*?)\s*\))?/i);
+      let description = m[1].trim();
+      let to = m[3] ? fortbrandDate(m[3]) : '';
+      const monies = (m[6] || '').trim().split(/\s+/).filter(Boolean).map(num);
+      // 3 values: unit price, total, tax · 2: unit price, total · 1: total · 0: no charge
+      const amount = monies.length >= 2 ? monies[1] : (monies.length === 1 ? monies[0] : 0);
+      const tax = monies.length >= 3 ? monies[2] : null;
+
+      // Rows after the line, up to the next line: the wrapped end date + description, then
+      // (for a unit's rent line) its Unit No. row.
+      let unitNo = '', sn = '', descRows = 0, sawDate = !!to;
+      for(let j = i + 1; j < Math.min(rows.length, i + 30); j++){
+        const r = rows[j];
+        if(FORTBRAND_LINE_RE.test(r) || /US DOLLARS/i.test(r)) break;
+        const um = r.match(FORTBRAND_UNIT_RE);
         if(um){ unitNo = um[1]; sn = (um[2] || '').trim(); break; }
+        if(fortbrandNoise(r)){ if(sawDate) descRows = 99; continue; }
+        if(descRows >= 3) continue;
+        const tail = r.match(FORTBRAND_TAIL_RE);
+        if(!sawDate && tail){
+          to = fortbrandDate(tail[2]); sawDate = true;
+          if(tail[1]) description += ' ' + tail[1].trim();
+          descRows++;
+        } else if(sawDate && descRows < 3){
+          description += ' ' + r.trim();
+          descRows++;
+        }
       }
-      lines.push({ description: m[1].trim(), from: fortbrandDate(m[2]), to: fortbrandDate(m[3]), amount: num(m[7]), unitNo, sn });
+      lines.push({
+        description: description.replace(/\s+/g,' ').trim(),
+        from: fortbrandDate(m[2]), to: to || fortbrandDate(m[2]),
+        amount: sign(amount) || 0, tax: sign(tax),
+        unitNo, sn, rawText: rows[i]
+      });
     }
     return { header, lines };
   }
 
+  // Name for a Fortbrand extra charge line: the Developer tab's Other Charge Type that matches it
+  // (Freight/Transportation/Delivery, Refurb…), else a short title-cased name from its description
+  // ("REFURB COST 1 - TUG BELT LOADER 660" → "Refurb Cost").
+  function fortbrandChargeName(description){
+    const list = (state.meta && state.meta.devOtherCharges) || [];
+    const d = (description || '').toLowerCase();
+    const needles = /transport|freight|deliver|shipping/.test(d) ? ['freight','transport','deliver','shipping']
+      : (/refurb/.test(d) ? ['refurb'] : []);
+    let found = needles.length ? list.find(v => needles.some(k => v.toLowerCase().indexOf(k) !== -1)) : null;
+    if(!found) found = list.find(v => v && d.indexOf(v.toLowerCase()) !== -1);
+    if(found) return found;
+    const short = (description || '').split(/\s+-\s+|\s+\d/)[0].trim() || (description || '');
+    return short.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+  }
+
   // Turns the parsed lines into the same shape buildPeriods returns (one period per distinct
-  // billed date range). A line's unit is the Unit Control unit whose UnitId equals its Unit No.
-  // or, failing that, its serial number (SN). The invoice-level extra charges and the Sales Tax
-  // are split equally (whole cents, leftover pennies to the first lines) between every unit
-  // line, matched or not; an unmatched line's share is skipped along with it.
-  function buildFortbrand(parsed){
-    const unitLines = parsed.lines.filter(l => l.unitNo || l.sn);
-    const extras = parsed.lines.filter(l => !(l.unitNo || l.sn));
+  // billed date range, each with per-unit charge/tax/other/otherChargeDetails). A line's unit is
+  // the Unit Control unit whose UnitId equals its Unit No. or, failing that, its serial number
+  // (SN). Each extra line goes to its unit as a named Other Charge with its own tax.
+  // Lines tied to no unit are returned as generalCharges — or, with opts.sharedGeneral (the
+  // Edit Invoice refill, whose registry update has no General Charges), split equally between
+  // the unit lines as Other Charges. Without per-line tax, the invoice's Sales Tax is split
+  // equally between the unit lines (whole cents, leftover pennies to the first lines).
+  function buildFortbrand(parsed, opts){
+    opts = opts || {};
     const unitByKey = {};
     (state.units || []).forEach(u => { const id = (u.unitId || u.id || '').toString().trim(); if(id) unitByKey[id.toLowerCase()] = id; });
     const resolve = l => unitByKey[(l.unitNo || '').toLowerCase()] || unitByKey[(l.sn || '').toLowerCase()] || null;
-
+    const unitLabel = l => l.unitNo + (l.sn ? ' (SN ' + l.sn + ')' : '');
     const splitCents = (total, n) => {
-      const cents = Math.round(Math.abs(total) * 100), sign = total < 0 ? -1 : 1;
+      const cents = Math.round(Math.abs(total) * 100), sgn = total < 0 ? -1 : 1;
       const base = Math.floor(cents / n), rem = cents - base * n;
-      return Array.from({ length: n }, (_, i) => sign * (base + (i < rem ? 1 : 0)) / 100);
+      return Array.from({ length: n }, (_, i) => sgn * (base + (i < rem ? 1 : 0)) / 100);
     };
-    const n = unitLines.length;
-    const taxShares = n ? splitCents(Number(parsed.header.tax) || 0, n) : [];
-    const extraShares = extras.map(x => n ? splitCents(x.amount, n) : []);
-    const extraNames = extras.map(x => {
-      const list = (state.meta && state.meta.devOtherCharges) || [];
-      const needles = /transport|freight|deliver/i.test(x.description) ? ['transport','freight','deliver'] : [x.description.toLowerCase()];
-      const found = list.find(v => needles.some(k => v.toLowerCase().indexOf(k) !== -1));
-      return found || x.description.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+    const hasLineTax = parsed.lines.some(l => l.tax !== null && l.tax !== undefined);
+
+    // Group lines: each unit line, then its own extras.
+    const groups = [];        // { line, uid|null, extras: [] }
+    const general = [];       // extra lines before any unit
+    const zeroLines = [];     // lines billing nothing
+    parsed.lines.forEach(l => {
+      const isUnit = !!(l.unitNo || l.sn);
+      if(!isUnit && !l.amount && !l.tax){ zeroLines.push({ line: l, unit: groups.length ? unitLabel(groups[groups.length-1].line) : '' }); return; }
+      if(isUnit) groups.push({ line: l, uid: resolve(l), extras: [] });
+      else if(groups.length) groups[groups.length - 1].extras.push(l);
+      else general.push(l);
     });
 
+    const n = groups.length;
+    const taxShares = (!hasLineTax && n) ? splitCents(Number(parsed.header.tax) || 0, n) : [];
+    const sharedGeneral = opts.sharedGeneral ? general.map(x => ({ x, amt: n ? splitCents(x.amount, n) : [], tax: (n && x.tax) ? splitCents(x.tax, n) : [] })) : [];
+
     const byPeriod = {};
+    const periodRow = (from, to, uid) => {
+      const key = from + '|' + to;
+      const p = byPeriod[key] = byPeriod[key] || { key, fromDate: from, toDate: to, unitData: {} };
+      return p.unitData[uid] = p.unitData[uid] || { charge: 0, tax: 0, other: 0, otherChargeDetails: [] };
+    };
     const matched = [], unmatched = [];
-    unitLines.forEach((l, i) => {
-      const uid = resolve(l);
-      if(!uid){ const label = l.unitNo + (l.sn ? ' (SN ' + l.sn + ')' : ''); if(unmatched.indexOf(label) === -1) unmatched.push(label); return; }
-      if(matched.indexOf(uid) === -1) matched.push(uid);
-      const key = l.from + '|' + l.to;
-      const p = byPeriod[key] = byPeriod[key] || { fromDate: l.from, toDate: l.to, unitData: {} };
-      const row = p.unitData[uid] = p.unitData[uid] || { charge: 0, tax: 0, other: 0, otherChargeDetails: [] };
-      row.charge += l.amount;
-      row.tax += taxShares[i] || 0;
-      extras.forEach((x, k) => {
-        const amt = extraShares[k][i] || 0; if(!amt) return;
-        row.other += amt;
-        row.otherChargeDetails.push({ name: extraNames[k], amount: amt.toFixed(2), tax: '', description: x.description });
+    let skippedTotal = 0;
+    groups.forEach((g, i) => {
+      const lineTotal = l => (l.amount || 0) + (l.tax || 0);
+      if(!g.uid){
+        const label = unitLabel(g.line);
+        if(unmatched.indexOf(label) === -1) unmatched.push(label);
+        skippedTotal += lineTotal(g.line) + g.extras.reduce((s, x) => s + lineTotal(x), 0) + (taxShares[i] || 0);
+        return;
+      }
+      if(matched.indexOf(g.uid) === -1) matched.push(g.uid);
+      const row = periodRow(g.line.from, g.line.to, g.uid);
+      row.charge += g.line.amount || 0;
+      row.tax += hasLineTax ? (g.line.tax || 0) : (taxShares[i] || 0);
+      g.extras.forEach(x => {
+        const xr = periodRow(x.from, x.to, g.uid);
+        const xt = hasLineTax ? (x.tax || 0) : 0;
+        xr.other += (x.amount || 0) + xt;
+        xr.otherChargeDetails.push({ name: fortbrandChargeName(x.description), amount: (x.amount || 0).toFixed(2), tax: xt ? xt.toFixed(2) : '', description: x.description });
+      });
+      sharedGeneral.forEach(s => {
+        const amt = s.amt[i] || 0, tx = s.tax[i] || 0; if(!amt && !tx) return;
+        row.other += amt + tx;
+        row.otherChargeDetails.push({ name: fortbrandChargeName(s.x.description), amount: amt.toFixed(2), tax: tx ? tx.toFixed(2) : '', description: s.x.description });
       });
     });
     const periods = Object.keys(byPeriod).sort().map(key => {
@@ -536,14 +615,23 @@
       });
       return p;
     });
+    const generalCharges = opts.sharedGeneral ? [] : general.map(x => ({
+      name: fortbrandChargeName(x.description), amount: (x.amount || 0).toFixed(2),
+      tax: (hasLineTax && x.tax) ? x.tax.toFixed(2) : '', description: x.description
+    }));
+    const allDates = parsed.lines.map(l => l.from).concat(parsed.lines.map(l => l.to)).filter(Boolean).sort();
     return {
       periods,
       matchedUnitIds: matched,
       unmatchedUnitIds: unmatched,
-      overallFrom: periods.length ? periods.map(p => p.fromDate).sort()[0] : '',
-      overallTo: periods.length ? periods.map(p => p.toDate).sort().slice(-1)[0] : '',
+      overallFrom: periods.length ? periods.map(p => p.fromDate).sort()[0] : (allDates[0] || ''),
+      overallTo: periods.length ? periods.map(p => p.toDate).sort().slice(-1)[0] : (allDates.slice(-1)[0] || ''),
       unitLineCount: n,
-      extras
+      extras: parsed.lines.filter(l => !(l.unitNo || l.sn)),
+      generalCharges,
+      zeroLines,
+      hasLineTax,
+      skippedTotal
     };
   }
 
@@ -1204,7 +1292,7 @@
       const invoiceType = detectInvoiceType(rows);
 
       if(invoiceType === 'fortbrand'){
-        if(statusEl) statusEl.textContent = 'This is a Fortbrand invoice. Fortbrand PDFs are read by Edit Invoice (Unit ID Correction) for now — nothing was imported here.';
+        if(statusEl) statusEl.textContent = 'This is a Fortbrand invoice — drop it in the Fortbrand Services processor below. Nothing was imported here.';
         return;
       }
       if(invoiceType === 'toyota'){
@@ -1291,6 +1379,241 @@
 
   wirePdfDropZone('#pdfImportDropZone', '#pdfImportFile', '#pdfImportStatus', file => { setDropFileName(file.name); handleFile(file); });
 
+  // ---- Fortbrand Services: PDF Reader Processor ----
+  // Same procedure as the TCR reader above: drop the PDF, review the parsed amounts in the same
+  // interactive tables the registration form uses (one card per billed date range, plus the
+  // invoice's General Charges), then Send to Registration fills the real #invoiceForm — nothing is
+  // saved here. State: { header, built, leases, unitLeaseMismatch }.
+  let _fbReview = null;
+  const fbWrapId = idx => 'fbImportPreview_' + idx;
+
+  // Leases to select on the form: the PDF's Contract No. when it's a lease in the system, plus
+  // the lease of every matched unit (a unit is only offered under its own lease).
+  function fortbrandLeases(header, unitIds){
+    const leases = [];
+    const add = l => { if(l && !leases.some(x => normKey(x) === normKey(l))) leases.push(l); };
+    const contractRec = (state.leases || []).find(l => normKey(l.leaseNumber || l.id) === normKey(header.leaseNumber));
+    if(contractRec) add((contractRec.leaseNumber || contractRec.id).toString());
+    const mismatched = [];
+    unitIds.forEach(uid => {
+      const rec = (state.units || []).find(u => normKey(u.unitId || u.id) === normKey(uid));
+      if(rec && rec.lease){
+        add(rec.lease.toString());
+        if(contractRec && normKey(rec.lease) !== normKey(contractRec.leaseNumber || contractRec.id)) mismatched.push(`${uid} (${rec.lease})`);
+      }
+    });
+    return { leases, contractRec, mismatched };
+  }
+
+  function renderFortbrandReview(){
+    const wrap = qs('#fbImportReview'), headerWrap = qs('#fbImportHeaderInfo'), warnWrap = qs('#fbImportWarnings'), tableWrap = qs('#fbImportTableWrap');
+    if(!wrap || !headerWrap || !warnWrap || !tableWrap || !_fbReview) return;
+    const { header, built } = _fbReview;
+    const { leases, contractRec, mismatched } = fortbrandLeases(header, built.matchedUnitIds);
+    const isQuarterly = leases.some(l => { const rec = (state.leases || []).find(x => normKey(x.leaseNumber || x.id) === normKey(l)); return !!rec && normKey(rec.arrangement) === 'quarterly'; });
+
+    headerWrap.innerHTML = '';
+    [
+      ['Doc Number', escapeHtml(header.docNumber || '(not found)') + (header.isCredit ? ' — Credit Memo: amounts are negative and the Credit category is selected' : '')],
+      ['Contract No. (Lease)', header.leaseNumber ? escapeHtml(header.leaseNumber) + (contractRec ? '' : ' — not a lease in the system; the units\' own leases are used') : '(not found)'],
+      ['Leases to select', leases.length ? escapeHtml(leases.join(', ')) : '(none)'],
+      ['Overall Period', (built.overallFrom && built.overallTo) ? (formatDate(built.overallFrom) + ' — ' + formatDate(built.overallTo)) : '(none)'],
+      ['Invoice Date', header.invoiceDateIso ? formatDate(header.invoiceDateIso) : '(not found)'],
+      ['PDF Totals', header.totalAmount !== null ? `Subtotal ${formatCurrency((header.subtotalAmount || 0).toFixed(2))} + Sales Tax ${formatCurrency((header.tax || 0).toFixed(2))} = ${formatCurrency(header.totalAmount.toFixed(2))}` : '(not found)'],
+      ['Tax', built.hasLineTax ? 'read per line from the PDF' : 'only the invoice total is printed — split equally between the units'],
+      ['WD Invoice Number', 'not in this PDF — enter manually on the registration form']
+    ].forEach(([label, val]) => {
+      const row = document.createElement('div');
+      row.innerHTML = `<strong>${label}:</strong> ${val}`;
+      headerWrap.appendChild(row);
+    });
+
+    const warnings = [];
+    if(!leases.length) warnings.push('No lease could be found for this invoice (Contract No. or the units\' own leases) — select it manually on the registration form.');
+    if(mismatched.length) warnings.push(`Unit(s) registered under a different lease than Contract No. ${header.leaseNumber}: ${mismatched.join(', ')} — their own lease is selected too.`);
+    if(header.isCredit && !((state.meta && state.meta.devRentals) || []).some(r => normKey(r) === 'credit')) warnings.push('This is a Credit Memo, but there\'s no "Credit" invoice category set up — add it so the negative amounts can be registered.');
+    if(built.periods.length > 1 && !isQuarterly) warnings.push(`This invoice bills ${built.periods.length} separate date ranges, but none of its leases is marked Quarterly — they'll be merged into one period on the registration form.`);
+    if(built.unmatchedUnitIds.length) warnings.push(`${built.unmatchedUnitIds.length} unit(s) in the PDF don't match any UnitId (or serial number) in Unit Control and are skipped with their charges (${formatCurrency(built.skippedTotal.toFixed(2))}): ${built.unmatchedUnitIds.join(', ')}`);
+    if(built.zeroLines.length) warnings.push(`${built.zeroLines.length} line(s) bill nothing and aren't included: ` + built.zeroLines.map(z => z.line.description + (z.unit ? ' (unit ' + z.unit + ')' : '')).join('; '));
+    if(!built.hasLineTax && header.tax === null) warnings.push('The invoice\'s Sales Tax couldn\'t be read — no tax was allocated. Enter it manually if this invoice has one.');
+    const parsedSum = built.periods.reduce((s, p) => s + periodTotalFromUnitData(p.unitData), 0) + generalChargesTotal(built.generalCharges);
+    const pdfTotal = header.totalAmount !== null ? header.totalAmount : (header.subtotalAmount !== null ? header.subtotalAmount + (header.tax || 0) : null);
+    if(pdfTotal !== null && Math.round((parsedSum + built.skippedTotal) * 100) !== Math.round(pdfTotal * 100)){
+      warnings.push(`Parsed total (${formatCurrency((parsedSum + built.skippedTotal).toFixed(2))}) doesn't match the PDF's Total USD (${formatCurrency(pdfTotal.toFixed(2))}) — some lines may not have been read correctly.`);
+    }
+    warnWrap.innerHTML = '';
+    warnings.forEach(msg => {
+      const d = document.createElement('div');
+      d.style.cssText = 'background:#fef9c3;color:#92400e;border:1px solid #fde68a;border-radius:6px;padding:8px 10px;font-size:12px;margin-bottom:6px;';
+      d.textContent = '⚠ ' + msg;
+      warnWrap.appendChild(d);
+    });
+
+    tableWrap.innerHTML = '';
+    if(built.matchedUnitIds.length === 0){
+      const none = document.createElement('div'); none.className = 'small-muted'; none.textContent = 'No units from this PDF matched an existing UnitId.';
+      tableWrap.appendChild(none);
+      wrap.style.display = 'block';
+      return;
+    }
+    // One card per billed date range — the same interactive table the registration form uses.
+    // The invoice's General Charges sit under the first card's table (they're invoice-level).
+    built.periods.forEach((period, idx) => {
+      const card = document.createElement('div');
+      card.style.cssText = 'border:1px solid #e6e9ee;border-radius:8px;padding:10px;margin-bottom:14px;background:#fafbfc;';
+      const title = document.createElement('strong');
+      title.textContent = (built.periods.length > 1 ? 'Period ' + (idx + 1) + ' ' : '') + '(' + formatDate(period.fromDate) + ' — ' + formatDate(period.toDate) + ')';
+      card.appendChild(title);
+      const wrapDiv = document.createElement('div');
+      wrapDiv.id = fbWrapId(idx);
+      wrapDiv.className = 'invoice-unit-breakdown';
+      wrapDiv.style.marginTop = '8px';
+      card.appendChild(wrapDiv);
+      tableWrap.appendChild(card);
+      if(idx === 0) setUnitBreakdownGeneralCharges(wrapDiv.id, built.generalCharges);
+      renderUnitBreakdownTable(wrapDiv.id, Object.keys(period.unitData), null, period.unitData, { showEmptyRow: true });
+      // No declared Amount to compare against here, so keep the total a neutral color.
+      const totalEl = wrapDiv.querySelector('.unit-breakdown-total-text');
+      if(totalEl){
+        totalEl.style.color = '#374151';
+        new MutationObserver(() => { totalEl.style.color = '#374151'; }).observe(totalEl, { childList: true, characterData: true, subtree: true });
+      }
+    });
+    wrap.style.display = 'block';
+  }
+
+  async function handleFortbrandFile(file){
+    const statusEl = qs('#fbImportStatus');
+    const reviewWrap = qs('#fbImportReview');
+    if(reviewWrap) reviewWrap.style.display = 'none';
+    _fbReview = null;
+    if(statusEl) statusEl.textContent = 'Loading PDF reader…';
+    try{
+      const lib = await loadPdfJs();
+      if(statusEl) statusEl.textContent = 'Reading PDF…';
+      const pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
+      const rows = await extractRows(pdf);
+      if(detectInvoiceType(rows) !== 'fortbrand'){
+        if(statusEl) statusEl.textContent = `"${file.name}" isn't a Fortbrand Services invoice — use the processor for its supplier.`;
+        return;
+      }
+      const parsed = parseFortbrandRows(rows);
+      const built = buildFortbrand(parsed);
+      if(!built.unitLineCount){
+        if(statusEl) statusEl.textContent = 'This is a Fortbrand PDF, but no unit lines (with a "Unit No.") could be read — this layout isn\'t supported yet.';
+        return;
+      }
+      _fbReview = { header: parsed.header, built };
+      const extraCount = built.extras.length - built.zeroLines.length;
+      if(statusEl) statusEl.textContent = `Parsed ${built.unitLineCount} unit line(s) and ${extraCount} extra charge line(s) across ${built.periods.length} period(s) — ${built.matchedUnitIds.length} unit(s) matched` + (built.unmatchedUnitIds.length ? `, ${built.unmatchedUnitIds.length} not in Unit Control.` : '.');
+      renderFortbrandReview();
+    }catch(err){
+      if(statusEl) statusEl.textContent = 'Failed to parse PDF: ' + (err && err.message ? err.message : String(err));
+    }
+  }
+
+  function clearFortbrandImport(){
+    _fbReview = null;
+    const fileInput = qs('#fbImportFile'); if(fileInput) fileInput.value = '';
+    ['#fbImportDropFileName','#fbImportStatus'].forEach(sel => { const el = qs(sel); if(el) el.textContent = ''; });
+    ['#fbImportHeaderInfo','#fbImportWarnings','#fbImportTableWrap'].forEach(sel => { const el = qs(sel); if(el) el.innerHTML = ''; });
+    const reviewWrap = qs('#fbImportReview'); if(reviewWrap) reviewWrap.style.display = 'none';
+  }
+
+  // Same as sendToRegistrationTcr, plus: every lease the units belong to is selected (like the
+  // Toyota reader), and the General Charges go to the form's General Charges section.
+  function sendToRegistrationFortbrand(){
+    if(!_fbReview) return;
+    const { header, built } = _fbReview;
+    if(built.matchedUnitIds.length === 0){ alert('No matched units to send.'); return; }
+    // What's in the preview tables now, including any edits made there.
+    const periodSeeds = built.periods.map((p, idx) => getUnitBreakdownRowsData(fbWrapId(idx)));
+    const general = getUnitBreakdownGeneralCharges(fbWrapId(0));
+    const { leases } = fortbrandLeases(header, built.matchedUnitIds);
+
+    const invoicesTabBtn = document.querySelector('.tab[data-tab="invoices"]');
+    if(invoicesTabBtn) invoicesTabBtn.click();
+    const form = qs('#invoiceForm'); if(!form) return;
+    form.reset();
+    delete form.dataset.editing; delete form.dataset.editingGroupIds;
+    if(typeof exitInvoiceReplaceMode === 'function') exitInvoiceReplaceMode();
+    if(typeof resetInvoiceQuarterlyPeriods === 'function') resetInvoiceQuarterlyPeriods();
+
+    const setVal = (sel, v) => { const el = qs(sel); if(el) el.value = v || ''; };
+    setVal('#invoiceDoc', header.docNumber);
+    setVal('#invoicePeriodStart', built.overallFrom);
+    setVal('#invoicePeriodEnd', built.overallTo);
+    if(header.invoiceDateIso) setVal('#invoiceSupplierInvoiceDate', header.invoiceDateIso);
+    const catSel = qs('#invoiceCategory');
+    if(catSel){
+      const want = header.isCredit ? 'credit' : 'rental';
+      const opt = Array.from(catSel.options).find(o => normKey(o.value) === want);
+      if(opt) catSel.value = opt.value;
+    }
+
+    if(typeof syncInvoiceLeaseOptions === 'function') syncInvoiceLeaseOptions(leases);
+    if(typeof renderInvoiceLeaseDetailTable === 'function') renderInvoiceLeaseDetailTable();
+    if(typeof syncInvoiceUnitOptions === 'function') syncInvoiceUnitOptions(leases, built.matchedUnitIds);
+    if(typeof updateInvoiceAddPeriodAvailability === 'function') updateInvoiceAddPeriodAvailability();
+    // Selecting leases pre-fills Submitted with today, which is what a new registration wants.
+
+    // General Charges ride with Period 1's table (set before it renders).
+    if(typeof setUnitBreakdownGeneralCharges === 'function') setUnitBreakdownGeneralCharges('invoiceUnitBreakdown', general);
+
+    const selected = typeof getSelectedInvoiceUnits === 'function' ? getSelectedInvoiceUnits() : built.matchedUnitIds;
+    const isSelected = uid => selected.some(x => normKey(x) === normKey(uid));
+    const sumSeed = seed => Object.keys(seed).reduce((s, uid) => s + (isSelected(uid) ? seedRowTotal(seed[uid]) : 0), 0);
+    const usePeriods = built.periods.length > 1 && typeof invoiceHasQuarterlyLeaseSelected === 'function' && invoiceHasQuarterlyLeaseSelected();
+    let totalAmount = generalChargesTotal(general);
+
+    if(usePeriods){
+      if(typeof renderInvoiceUnitBreakdown === 'function') renderInvoiceUnitBreakdown(periodSeeds[0]);
+      const p0 = built.periods[0];
+      if(typeof _invoicePeriod1 !== 'undefined'){
+        _invoicePeriod1.fromDate = p0.fromDate; _invoicePeriod1.toDate = p0.toDate;
+        if(_invoicePeriod1.fromInputEl) _invoicePeriod1.fromInputEl.value = p0.fromDate;
+        if(_invoicePeriod1.toInputEl) _invoicePeriod1.toInputEl.value = p0.toDate;
+      }
+      totalAmount += sumSeed(periodSeeds[0]);
+      // Periods 2+ built directly with their seed (see sendToRegistrationTcr for why).
+      for(let i = 1; i < built.periods.length; i++){
+        if(typeof _invoicePeriodSeq !== 'undefined') _invoicePeriodSeq++;
+        const src = built.periods[i];
+        const periodObj = { id: 'p' + _invoicePeriodSeq, wrapId: 'invoicePeriodBreakdown_' + _invoicePeriodSeq, fromDate: src.fromDate, toDate: src.toDate, units: Object.keys(periodSeeds[i]).filter(isSelected) };
+        if(typeof _invoicePeriods !== 'undefined') _invoicePeriods.push(periodObj);
+        if(typeof renderInvoicePeriodBlock === 'function') renderInvoicePeriodBlock(periodObj, periodSeeds[i]);
+        totalAmount += sumSeed(periodSeeds[i]);
+      }
+      if(typeof validateInvoicePeriodRanges === 'function') validateInvoicePeriodRanges();
+    } else {
+      const merged = {};
+      periodSeeds.forEach(seed => Object.keys(seed).forEach(uid => {
+        const row = seed[uid];
+        if(!merged[uid]) merged[uid] = { charge: 0, tax: 0, other: 0, otherChargeDetails: [] };
+        merged[uid].charge += parseCurrency(row.charge || '') || 0;
+        merged[uid].tax += parseCurrency(row.tax || '') || 0;
+        merged[uid].other += parseCurrency(row.other || '') || 0;
+        merged[uid].otherChargeDetails = merged[uid].otherChargeDetails.concat(row.otherChargeDetails || []);
+      }));
+      Object.keys(merged).forEach(uid => ['charge','tax','other'].forEach(k => { merged[uid][k] = merged[uid][k] ? merged[uid][k].toFixed(2) : ''; }));
+      if(typeof renderInvoiceUnitBreakdown === 'function') renderInvoiceUnitBreakdown(merged);
+      totalAmount += sumSeed(merged);
+    }
+
+    const amountInput = qs('#invoiceAmount');
+    if(amountInput){ amountInput.value = totalAmount.toFixed(2); amountInput.dispatchEvent(new Event('input')); }
+    if(typeof updateUnitBreakdownTotal === 'function') updateUnitBreakdownTotal('invoiceUnitBreakdown');
+    if(typeof updateQuarterlyPeriodsAggregateTotal === 'function') updateQuarterlyPeriodsAggregateTotal();
+    const wdInput = qs('#invoiceWD'); if(wdInput) wdInput.focus();
+  }
+
+  wirePdfDropZone('#fbImportDropZone', '#fbImportFile', '#fbImportStatus', file => {
+    const fn = qs('#fbImportDropFileName'); if(fn) fn.textContent = file.name;
+    handleFortbrandFile(file);
+  });
+  const fbClearBtn = qs('#fbImportClearBtn'); if(fbClearBtn) fbClearBtn.addEventListener('click', clearFortbrandImport);
+  const fbSendBtn = qs('#fbImportSendBtn'); if(fbSendBtn) fbSendBtn.addEventListener('click', sendToRegistrationFortbrand);
+
   // Reads an invoice PDF from one of the accepted suppliers (keys of SUPPLIER_LABELS) into the
   // shape tcrUpdateBuild takes. Returns { supplier, type, header, built, issues } or { error }.
   const SUPPLIER_LABELS = { tcr: 'TCR Americas', fortbrand: 'Fortbrand' };
@@ -1307,7 +1630,8 @@
       return { type, supplier: SUPPLIER_LABELS.tcr, header, built: buildPeriods(r.unitMonthCat, header.tax), issues: r.issues };
     }
     const parsed = parseFortbrandRows(rows);
-    const built = buildFortbrand(parsed);
+    // The registry update has no General Charges, so charges tied to no unit are split between the units.
+    const built = buildFortbrand(parsed, { sharedGeneral: true });
     if(!built.unitLineCount) return { error: 'This looks like a Fortbrand PDF, but no unit lines could be read — this layout isn\'t supported yet.' };
     return { type, supplier: SUPPLIER_LABELS.fortbrand, header: parsed.header, built, issues: [] };
   }
