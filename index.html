@@ -457,6 +457,8 @@
                       <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#1e2535;border:1px solid #374151;border-radius:2px;"></div>Pending</div>
                       <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#581c87;border:1px solid #a855f7;border-radius:2px;"></div>Manual coverage</div>
                       <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;" title="Billed on an invoice that is in Draft (uploaded to Workday, not in line for payment) because of a dispute on other units, and not paid. Not covered: the period goes to Accruals. Unpaid periods of 7 days or less are voided (no accrual)."><div style="width:12px;height:12px;background:#451a03;border:1px dashed #f59e0b;border-radius:2px;"></div>Draft hold (unpaid)</div>
+                      <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;" title="This unit is one of the disputed units on an invoice that is in Draft and not paid. Amber = Draft and unpaid, pink number = this unit's period is in dispute. Display only: coverage for Accruals is unchanged."><div style="width:12px;height:12px;background:#451a03;border:1px solid #f59e0b;border-radius:2px;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:800;color:#f472b6;">1</div>In dispute (Draft, unpaid)</div>
+                      <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;" title="Pink bold day number: the invoice covering this day is in Invoice Dispute Tracking for this unit."><span style="color:#f472b6;font-weight:800;font-size:12px;">1</span>Invoice in dispute</div>
                     </div>
                     <div id="accrualsPanelGrid" class="no-native-scrollbar" style="overflow-x:auto;"></div>
                     <div id="accrualsPanelPopup" style="display:none;margin-top:12px;background:#161b27;border:1px solid #1e2535;border-radius:10px;padding:14px;"></div>
@@ -1642,6 +1644,8 @@
           <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#1e2535;border:1px solid #374151;border-radius:2px;"></div>Pending</div>
           <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#581c87;border:1px solid #a855f7;border-radius:2px;"></div>Manual coverage</div>
           <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;" title="Billed on an invoice that is in Draft (uploaded to Workday, not in line for payment) because of a dispute on other units, and not paid. Not covered: the period goes to Accruals. Unpaid periods of 7 days or less are voided (no accrual)."><div style="width:12px;height:12px;background:#451a03;border:1px dashed #f59e0b;border-radius:2px;"></div>Draft hold (unpaid)</div>
+          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;" title="This unit is one of the disputed units on an invoice that is in Draft and not paid. Amber = Draft and unpaid, pink number = this unit's period is in dispute. Display only: coverage for Accruals is unchanged."><div style="width:12px;height:12px;background:#451a03;border:1px solid #f59e0b;border-radius:2px;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:800;color:#f472b6;">1</div>In dispute (Draft, unpaid)</div>
+          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;" title="Pink bold day number: the invoice covering this day is in Invoice Dispute Tracking for this unit."><span style="color:#f472b6;font-weight:800;font-size:12px;">1</span>Invoice in dispute</div>
         </div>
         <!-- Grid -->
         <div id="unitDetailGrid" style="overflow-x:auto;"></div>
@@ -1709,6 +1713,16 @@
             <div style="display:flex;align-items:center;gap:12px;">
               <div style="width:28px;height:28px;border:1px dashed #f59e0b;border-radius:4px;display:flex;align-items:center;justify-content:center;background:#fef3c7;color:#92400e;font-weight:600;flex-shrink:0;">1</div>
               <div><strong>Draft Hold (unpaid)</strong> — amber, dashed border; the unit is billed on an invoice that's in Draft (uploaded to Workday but not in line for payment) because of a dispute on other units. It is <em>not</em> covered and the period goes to Accruals. Periods of 7 days or less are voided (no accrual). Once the dispute entry is <strong>Paid</strong> (green) or Approved, the period counts as covered again. Paid while in Draft also means a credit memo is required for the disputed amount.</div>
+            </div>
+            <!-- Invoice under dispute (pink bold day number, layered on any other status) -->
+            <div style="display:flex;align-items:center;gap:12px;">
+              <div style="width:28px;height:28px;border:1px solid #16a34a;border-radius:4px;display:flex;align-items:center;justify-content:center;background:#dcfce7;color:#db2777;font-weight:800;flex-shrink:0;">1</div>
+              <div><strong>Invoice in Dispute</strong> — pink, bold day number; the invoice covering this day is tracked in Invoice Dispute Tracking for this unit. It is shown on top of whatever the day's other status is (green, amber, overlap…).</div>
+            </div>
+            <!-- In dispute on a Draft + unpaid invoice (amber, solid border, pink number) -->
+            <div style="display:flex;align-items:center;gap:12px;">
+              <div style="width:28px;height:28px;border:1px solid #f59e0b;border-radius:4px;display:flex;align-items:center;justify-content:center;background:#fef3c7;color:#db2777;font-weight:800;flex-shrink:0;">1</div>
+              <div><strong>In Dispute — Draft, unpaid</strong> — amber with a solid border and a pink number; this unit is one of the disputed units on an invoice that's in Draft and not paid. Amber shows the invoice is in Draft and unpaid, pink shows this unit's period is the one in dispute. Display only: the disputed unit's coverage for Accruals doesn't change.</div>
             </div>
           </div>
         </div>

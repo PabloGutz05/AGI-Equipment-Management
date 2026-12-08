@@ -805,6 +805,7 @@ qs('#invoiceForm').addEventListener('submit', e=>{
         state.registries[regIdx].leases = uniqueLeases;
         state.registries[regIdx].lease = uniqueLeases.join(', ');
         state.registries[regIdx].unitDetails = finalUnitDetails.slice();
+        state.registries[regIdx].generalCharges = getUnitBreakdownGeneralCharges('invoiceUnitBreakdown');
         state.registries[regIdx].totalAmount = baseInvoice.amount || state.registries[regIdx].totalAmount;
         state.registries[regIdx].invoiceDate = baseInvoice.invoiceDate || '';
         DB.updateRegistry(state.registries[regIdx]).catch(e => console.error('Registry sync error:', e));
@@ -912,6 +913,7 @@ qs('#invoiceForm').addEventListener('submit', e=>{
       commentBtn.title = '';
       try{ commentBtn.classList.remove('btn-warning'); commentBtn.classList.add('btn-primary'); }catch(e){}
     }
+    if(typeof resetInvoiceQuarterlyPeriods === 'function') resetInvoiceQuarterlyPeriods();
   } else {
     // New registration: collect multiple units via FormData.getAll when available
     let units = getSelectedInvoiceUnits();
@@ -1034,7 +1036,9 @@ qs('#invoiceForm').addEventListener('submit', e=>{
         comments: comments,
         leases: uniqueLeases,
         lease: uniqueLeases.join(', '),
-        unitDetails: createdUnitDetails.slice()
+        unitDetails: createdUnitDetails.slice(),
+        // Invoice-level charges not tied to any unit (see setUnitBreakdownGeneralCharges)
+        generalCharges: getUnitBreakdownGeneralCharges('invoiceUnitBreakdown')
       };
 
       // Quarterly leases: any additional periods added via "Add Period" get attached here,
@@ -1286,7 +1290,9 @@ function loadRegistryIntoInvoiceForm(reg, opts){
 
   const hasPeriods = slices.length > 1 || !!(reg.period1From || reg.period1To);
   const quarterly = invoiceHasQuarterlyLeaseSelected();
-  let total = 0;
+  // Invoice-level General Charges ride along with Period 1's table (they're not per-period).
+  setUnitBreakdownGeneralCharges('invoiceUnitBreakdown', getRegistryGeneralCharges(reg));
+  let total = generalChargesTotal(getRegistryGeneralCharges(reg));
   if(hasPeriods && quarterly){
     const seed1 = seedOf(slices[0].unitDetails);
     renderInvoiceUnitBreakdown(seed1);
@@ -1321,7 +1327,7 @@ function loadRegistryIntoInvoiceForm(reg, opts){
     });
     Object.keys(merged).forEach(u => ['charge','tax','other'].forEach(k => { merged[u][k] = merged[u][k] ? merged[u][k].toFixed(2) : ''; }));
     renderInvoiceUnitBreakdown(merged);
-    total = seedTotal(merged);
+    total += seedTotal(merged);
     if(hasPeriods) notes.push(`This invoice has ${slices.length} periods, but none of its selected leases is Quarterly — they're shown merged into one table and will be saved as one period.`);
   }
   // Declared Amount = the invoice's registered total (the form checks the tables add up to it).
@@ -1410,7 +1416,8 @@ async function _submitInvoiceReplacement(form, fd){
     periodEnd: (fd.get('invoicePeriodEnd') || '').toString(),
     submittedDate: (fd.get('invoiceSubmitted') || '').toString(),
     createdAt: reg.createdAt || '', comments, leases, lease: leases.join(', '),
-    unitDetails, periods
+    unitDetails, periods,
+    generalCharges: getUnitBreakdownGeneralCharges('invoiceUnitBreakdown')
   };
   // Same Period-1 rule as a new registration; old period-1 values are blanked if no longer used.
   if(_invoiceQuarterlyPeriod1Active || reg.period1From || reg.period1To){
@@ -1750,6 +1757,7 @@ function updateQuarterlyPeriodsAggregateTotal(){
       sum += (parseCurrency(c ? c.value : '') || 0) + (parseCurrency(t ? t.value : '') || 0) + (parseCurrency(o ? o.value : '') || 0);
     });
   });
+  sum += getUnitBreakdownGeneralSum('invoiceUnitBreakdown');
   const amountField = qs('#invoiceAmount');
   const declared = parseCurrency(amountField ? amountField.value : '');
   const matches = declared !== null && Math.round(sum*100) === Math.round(declared*100);
@@ -1777,6 +1785,7 @@ function invoiceQuarterlyPeriodsMatchDeclared(){
       sum += (parseCurrency(c ? c.value : '') || 0) + (parseCurrency(t ? t.value : '') || 0) + (parseCurrency(o ? o.value : '') || 0);
     });
   });
+  sum += getUnitBreakdownGeneralSum('invoiceUnitBreakdown');
   const declared = parseCurrency((qs('#invoiceAmount')||{}).value || '');
   return declared !== null && Math.round(sum*100) === Math.round(declared*100);
 }
@@ -1806,6 +1815,12 @@ function invoicePeriodsCoverFullDeclaredRange(){
 }
 
 function resetInvoiceQuarterlyPeriods(){
+  // Every invoice-form reset path ends here — drop any General Charges from the last invoice.
+  setUnitBreakdownGeneralCharges('invoiceUnitBreakdown', []);
+  const genSection = document.querySelector('#invoiceUnitBreakdown .unit-breakdown-general');
+  if(genSection) genSection.querySelectorAll('.unit-breakdown-general-row').forEach(r => r.remove());
+  const genTotal = genSection ? genSection.querySelector('.ub-general-total') : null; if(genTotal) genTotal.textContent = '';
+  if(typeof updateUnitBreakdownTotal === 'function') updateUnitBreakdownTotal('invoiceUnitBreakdown');
   _invoicePeriods = [];
   _invoicePeriod1 = { fromDate: '', toDate: '', fromInputEl: null, toInputEl: null };
   const container = qs('#invoicePeriodsContainer'); if(container) container.innerHTML = '';
@@ -2167,6 +2182,124 @@ function populateOtherChargeSelect(selectEl, currentValue){
   selectEl.value = currentValue || '';
 }
 
+// ---- General Charges: invoice-level charges not accountable to any one unit (e.g. a single
+// Freight line for the whole invoice). Same Name/Amount/Tax/Description shape as a unit's
+// "+ Other" subcharges, but stored once on the registry (registry.generalCharges) instead of
+// inside any unit's detail — so per-unit amounts, accruals and disputes are unaffected, while
+// the invoice's breakdown total still adds up to its declared Amount.
+// A breakdown table only shows the section once a caller opts in via
+// setUnitBreakdownGeneralCharges(); the live list is kept on the wrap element so it survives the
+// table's frequent re-renders (unit selection, sorting, date changes).
+function setUnitBreakdownGeneralCharges(wrapId, list){
+  const wrap = qs('#' + wrapId); if(!wrap) return;
+  wrap.dataset.allowGeneral = 'true';
+  wrap._generalCharges = (Array.isArray(list) ? list : []).map(g => ({ name: g.name || '', amount: g.amount || '', tax: g.tax || '', description: g.description || '' }));
+}
+function cleanGeneralCharges(list){
+  const money = v => { const n = parseCurrency(v || ''); return n === null ? '' : n.toFixed(2); };
+  return (Array.isArray(list) ? list : [])
+    .filter(g => g && ((g.name || '').toString().trim() || parseCurrency(g.amount || '') || parseCurrency(g.tax || '')))
+    .map(g => ({ name: (g.name || '').toString(), amount: money(g.amount), tax: money(g.tax), description: (g.description || '').toString() }));
+}
+function getUnitBreakdownGeneralCharges(wrapId){
+  const wrap = qs('#' + wrapId);
+  if(!wrap || wrap.dataset.allowGeneral !== 'true') return [];
+  return cleanGeneralCharges(wrap._generalCharges);
+}
+function generalChargesTotal(list){
+  return (Array.isArray(list) ? list : []).reduce((s, g) => s + (parseCurrency((g && g.amount) || '') || 0) + (parseCurrency((g && g.tax) || '') || 0), 0);
+}
+function getUnitBreakdownGeneralSum(wrapId){
+  const wrap = qs('#' + wrapId);
+  if(!wrap || wrap.dataset.allowGeneral !== 'true') return 0;
+  return generalChargesTotal(wrap._generalCharges);
+}
+function getRegistryGeneralCharges(reg){
+  return reg && Array.isArray(reg.generalCharges) ? reg.generalCharges : [];
+}
+
+// Renders the editable General Charges block (header + "+ General" button + one sub-row per
+// charge) into `container`, writing every change back to wrap._generalCharges.
+function renderUnitBreakdownGeneralSection(wrap, wrapId, container){
+  const section = document.createElement('div');
+  section.className = 'unit-breakdown-general';
+  section.style.cssText = 'border-top:1px dashed #d1d5db;margin-top:6px;padding:6px 0 2px;';
+
+  const head = document.createElement('div');
+  head.style.cssText = 'display:flex;align-items:center;gap:8px;';
+  const label = document.createElement('div');
+  label.textContent = 'General Charges';
+  label.title = 'Charges on the invoice that are not accountable to any one unit (e.g. Freight)';
+  label.style.cssText = 'font-size:12px;font-weight:600;color:#374151;';
+  const hint = document.createElement('div');
+  hint.textContent = '(not tied to a unit)';
+  hint.style.cssText = 'font-size:11px;color:#9ca3af;';
+  const addBtn = document.createElement('button'); addBtn.type = 'button'; addBtn.className = 'ub-general-add-btn';
+  addBtn.textContent = '+ General';
+  addBtn.title = 'Add an invoice-level charge (e.g. Freight) with its own Amount and Tax, not assigned to any unit';
+  addBtn.style.cssText = 'font-size:11px;padding:3px 8px;border:1px solid #d1d5db;border-radius:4px;background:#f9fafb;cursor:pointer;';
+  const subtotal = document.createElement('div');
+  subtotal.className = 'ub-general-total';
+  subtotal.style.cssText = 'margin-left:auto;font-size:12px;font-weight:600;color:#374151;padding-right:4px;';
+  head.appendChild(label); head.appendChild(hint); head.appendChild(addBtn); head.appendChild(subtotal);
+  section.appendChild(head);
+
+  const rowsWrap = document.createElement('div');
+  section.appendChild(rowsWrap);
+
+  const recompute = () => {
+    const list = [];
+    rowsWrap.querySelectorAll('.unit-breakdown-general-row').forEach(r => {
+      list.push({
+        name: (r.querySelector('.ub-gen-name') || {}).value || '',
+        amount: (r.querySelector('.ub-gen-amount') || {}).value || '',
+        tax: (r.querySelector('.ub-gen-tax') || {}).value || '',
+        description: (r.querySelector('.ub-gen-description') || {}).value || ''
+      });
+    });
+    wrap._generalCharges = list;
+    const sum = generalChargesTotal(list);
+    subtotal.textContent = list.length ? formatCurrency(sum.toFixed(2)) : '';
+    updateUnitBreakdownTotal(wrapId);
+  };
+
+  const addRow = (g) => {
+    g = g || {};
+    const r = document.createElement('div');
+    r.className = 'unit-breakdown-general-row';
+    r.style.cssText = 'display:flex;gap:6px;align-items:center;padding:2px 0 2px 40px;';
+    const branch = document.createElement('span'); branch.textContent = '↳'; branch.style.cssText = 'color:#9ca3af;font-size:12px;flex:0 0 16px;';
+    const nameSelect = document.createElement('select'); nameSelect.className = 'ub-gen-name';
+    nameSelect.style.cssText = 'flex:0 0 140px;font-size:12px;padding:3px 6px;border:1px solid #e6e9ee;border-radius:4px;';
+    populateOtherChargeSelect(nameSelect, g.name || '');
+    const amountInput = document.createElement('input'); amountInput.type = 'text'; amountInput.className = 'ub-gen-amount money-input'; amountInput.placeholder = 'Amount'; amountInput.inputMode = 'decimal';
+    amountInput.style.cssText = 'flex:0 0 90px;font-size:12px;padding:3px 6px;border:1px solid #e6e9ee;border-radius:4px;';
+    const taxInput = document.createElement('input'); taxInput.type = 'text'; taxInput.className = 'ub-gen-tax money-input'; taxInput.placeholder = 'Tax'; taxInput.inputMode = 'decimal';
+    taxInput.style.cssText = 'flex:0 0 90px;font-size:12px;padding:3px 6px;border:1px solid #e6e9ee;border-radius:4px;';
+    const descInput = document.createElement('input'); descInput.type = 'text'; descInput.className = 'ub-gen-description'; descInput.placeholder = 'Description (optional)';
+    descInput.style.cssText = 'flex:1 1 160px;min-width:120px;font-size:12px;padding:3px 6px;border:1px solid #e6e9ee;border-radius:4px;';
+    const removeBtn = document.createElement('button'); removeBtn.type = 'button'; removeBtn.textContent = '✕'; removeBtn.title = 'Remove this charge';
+    removeBtn.style.cssText = 'flex:0 0 20px;border:none;background:none;color:#dc2626;cursor:pointer;font-size:12px;';
+    amountInput.value = g.amount || '';
+    taxInput.value = g.tax || '';
+    descInput.value = g.description || '';
+    nameSelect.addEventListener('change', recompute);
+    amountInput.addEventListener('input', recompute);
+    taxInput.addEventListener('input', recompute);
+    descInput.addEventListener('input', recompute);
+    removeBtn.addEventListener('click', (e) => { e.stopPropagation(); r.remove(); recompute(); });
+    r.appendChild(branch); r.appendChild(nameSelect); r.appendChild(amountInput); r.appendChild(taxInput); r.appendChild(descInput); r.appendChild(removeBtn);
+    rowsWrap.appendChild(r);
+  };
+
+  addBtn.addEventListener('click', (e) => { e.stopPropagation(); addRow({}); recompute(); });
+  (Array.isArray(wrap._generalCharges) ? wrap._generalCharges : []).forEach(g => addRow(g));
+  container.appendChild(section);
+  // Only refresh the subtotal label here — the caller updates the table total right after.
+  const initial = Array.isArray(wrap._generalCharges) ? wrap._generalCharges : [];
+  subtotal.textContent = initial.length ? formatCurrency(generalChargesTotal(initial).toFixed(2)) : '';
+}
+
 function getUnitBreakdownRowsData(wrapId){
   const data = {};
   const wrap = qs('#' + wrapId); if(!wrap) return data;
@@ -2511,6 +2644,9 @@ function renderUnitBreakdownTable(wrapId, unitIds, amountFieldId, seed, opts){
     wrap.appendChild(expandWrap);
   }
 
+  // Invoice-level General Charges (opt-in per table, see setUnitBreakdownGeneralCharges).
+  if(wrap.dataset.allowGeneral === 'true') renderUnitBreakdownGeneralSection(wrap, wrapId, wrap);
+
   // Bottom bar: "Divide" (only when more than one unit is listed — helps with invoices that
   // don't break the amount out per unit) on the left, running total on the right.
   const totalRow = document.createElement('div');
@@ -2553,6 +2689,8 @@ function updateUnitBreakdownTotal(wrapId){
     const otherInput = row.querySelector('.ub-other');
     sum += (parseCurrency(chargeInput ? chargeInput.value : '') || 0) + (parseCurrency(taxInput ? taxInput.value : '') || 0) + (parseCurrency(otherInput ? otherInput.value : '') || 0);
   });
+  const generalSum = getUnitBreakdownGeneralSum(wrapId);
+  sum += generalSum;
   const amountFieldId = wrap.dataset.amountFieldId;
   const amountField = amountFieldId ? qs('#' + amountFieldId) : null;
   // Quarterly invoices: the declared Amount covers the sum across every period's table, not
@@ -2561,7 +2699,7 @@ function updateUnitBreakdownTotal(wrapId){
   const inMultiPeriodMode = wrapId === 'invoiceUnitBreakdown' && typeof _invoiceQuarterlyPeriod1Active !== 'undefined' && _invoiceQuarterlyPeriod1Active;
   const declared = inMultiPeriodMode ? null : parseCurrency(amountField ? amountField.value : '');
   const matches = declared !== null && Math.round(sum*100) === Math.round(declared*100);
-  totalEl.textContent = 'Total (Tax + Other Charges + Amount): ' + formatCurrency(sum.toFixed(2)) + (declared !== null ? ' / declared ' + formatCurrency(declared.toFixed(2)) : '');
+  totalEl.textContent = 'Total (Tax + Other Charges + Amount' + (generalSum ? ' + General Charges' : '') + '): ' + formatCurrency(sum.toFixed(2)) + (declared !== null ? ' / declared ' + formatCurrency(declared.toFixed(2)) : '');
   if(!inMultiPeriodMode){
     totalEl.style.color = matches ? '#15803d' : '#dc2626';
     wrap.dataset.matches = matches ? 'true' : 'false';
@@ -2686,6 +2824,8 @@ function refreshInvoiceBreakdownIfVisible(){
   if(wrap && wrap.style.display !== 'none') renderInvoiceUnitBreakdown();
 }
 function renderInvoiceUnitBreakdown(seed){
+  const ubWrap = qs('#invoiceUnitBreakdown');
+  if(ubWrap && ubWrap.dataset.allowGeneral !== 'true') setUnitBreakdownGeneralCharges('invoiceUnitBreakdown', []);
   if(typeof updateInvoiceQuarterlyPeriod1Mode === 'function') updateInvoiceQuarterlyPeriod1Mode();
   // In quarterly mode this table is scoped to Period 1's own From date (a separate field from
   // the invoice's overall declared From/To above) — same distinction the amount/day math
@@ -3033,16 +3173,19 @@ function renderInvoices(){
       if(typeof syncInvoiceUnitOptions === 'function') syncInvoiceUnitOptions(groupLeases, groupUnits);
       const wd = form.querySelector('#invoiceWD'); if(wd) wd.value = inv.wdNumber || '';
       const doc = form.querySelector('#invoiceDoc'); if(doc) doc.value = inv.docNumber || '';
-      // Declared Amount = Tax + Other Charges + Amount summed across every unit in the group
-      const amt = form.querySelector('#invoiceAmount');
-      if(amt){
-        const groupTotal = list.reduce((s,i) => s + (parseCurrency(i.amount||'')||0) + (parseCurrency(i.taxAmount||'')||0) + (parseCurrency(i.otherCharges||'')||0), 0);
-        amt.value = groupTotal.toFixed(2);
-      }
       // Prefer the matching registry's own stored unitDetails for otherChargeDetails — it's the
       // durable source (state.invoices is in-session-only), so it's the one guaranteed to still
       // have the named subcharge breakdown intact.
       const seedRegistry = (state.registries||[]).find(r => (r.wdNumber||'').toString().trim() === (inv.wdNumber||'').toString().trim());
+      const seedGeneral = getRegistryGeneralCharges(seedRegistry);
+      setUnitBreakdownGeneralCharges('invoiceUnitBreakdown', seedGeneral);
+      // Declared Amount = Tax + Other Charges + Amount summed across every unit in the group,
+      // plus the invoice's General Charges (not tied to any unit)
+      const amt = form.querySelector('#invoiceAmount');
+      if(amt){
+        const groupTotal = list.reduce((s,i) => s + (parseCurrency(i.amount||'')||0) + (parseCurrency(i.taxAmount||'')||0) + (parseCurrency(i.otherCharges||'')||0), 0) + generalChargesTotal(seedGeneral);
+        amt.value = groupTotal.toFixed(2);
+      }
       const seedRegistryDetails = seedRegistry ? getRegistryUnitDetails(seedRegistry) : [];
       const seed = {};
       list.forEach(i => {
@@ -3788,6 +3931,21 @@ function renderRegistries(keepOpenRegistryId){
         unitsList.appendChild(noneEl);
       }
     });
+    // Invoice-level General Charges (not tied to any unit), listed once under the unit tables.
+    const regGeneral = getRegistryGeneralCharges(r).filter(g => g && (g.name || parseCurrency(g.amount || '') || parseCurrency(g.tax || '')));
+    if(regGeneral.length){
+      const genBox = document.createElement('div');
+      genBox.style.cssText = 'margin:6px 0 2px;padding-top:4px;border-top:1px dashed #d1d5db;';
+      const genTotal = generalChargesTotal(regGeneral);
+      genBox.innerHTML = `<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:#374151;"><span>General Charges <span style="font-weight:400;color:#9ca3af;">(not tied to a unit)</span></span><span>${escapeHtml(formatCurrency(genTotal.toFixed(2)))}</span></div>`
+        + regGeneral.map(g => {
+          const amt = parseCurrency(g.amount || '') || 0, tx = parseCurrency(g.tax || '') || 0;
+          const parts = `${formatCurrency(amt.toFixed(2))}${tx ? ' + tax ' + formatCurrency(tx.toFixed(2)) : ''}`;
+          const descNote = g.description ? ` <span style="font-style:italic;">— ${escapeHtml(g.description)}</span>` : '';
+          return `<div style="padding:2px 0 2px 40px;font-size:11px;color:#6b7280;"><span style="color:#9ca3af;">↳</span> ${escapeHtml(g.name || '(unnamed)')}: ${escapeHtml(parts)}${descNote}</div>`;
+        }).join('');
+      unitsList.appendChild(genBox);
+    }
     const period = document.createElement('div'); period.innerHTML = `<strong>Period:</strong> ${escapeHtml(formatDate(r.periodStart))} — ${escapeHtml(formatDate(r.periodEnd))}`;
     const submitted = document.createElement('div'); submitted.innerHTML = `<strong>Submitted:</strong> ${escapeHtml(formatDate(r.submittedDate))} <span class="small-muted">(created ${new Date(r.createdAt||'').toLocaleString()})</span>`;
     
@@ -6223,6 +6381,18 @@ function getDraftDisputeHold(reg, unitIdNorm){
   if(draftHoldOperationalDays(unit, pad(reg.periodStart), pad(reg.periodEnd)) <= DRAFT_HOLD_MAX_VOID_DAYS) return null;
   return t;
 }
+// Display only: the unit IS one of the disputed units on a Draft + unpaid dispute entry. Its
+// coverage is unchanged (disputed units keep the invoice's coverage, see above), but the
+// calendars paint its days amber like the invoice's other units, so the whole invoice reads as
+// "Draft, unpaid" — with the pink dispute day number layered on top.
+function getDraftUnpaidDisputedEntry(reg, unitIdNorm){
+  const wd = String((reg && reg.wdNumber) || '').trim().toLowerCase();
+  if(!wd || !unitIdNorm || !(state.invoiceTracking || []).length) return null;
+  const t = state.invoiceTracking.find(x => String(x.wdInvoiceNum || '').trim().toLowerCase() === wd);
+  if(!isDraftUnpaidDispute(t)) return null;
+  const disputed = parseArrayField(t.unitsInDispute).some(u => String(u || '').trim().toLowerCase() === unitIdNorm);
+  return disputed ? t : null;
+}
 // A dispute paid while still in Draft paid the disputed amount too, so a credit memo is
 // required to get that money back.
 function invoiceTrackingNeedsCreditMemo(t){
@@ -6953,6 +7123,7 @@ function renderUnitOverview(){
       const coveredDays = new Map();
       const creditDays = new Set(); // Track days covered by credit category
       const heldDays = new Map(); // day -> WD of a rental invoice held unpaid by a Draft dispute (getDraftDisputeHold)
+      const draftDisputedDays = new Map(); // day -> WD of a Draft + unpaid invoice this unit is disputed on (getDraftUnpaidDisputedEntry)
       const registries = state.registries || [];
       const invoices = state.invoices || [];
       
@@ -6981,6 +7152,8 @@ function renderUnitOverview(){
         // Billed but held unpaid by a Draft dispute on other units — shown amber, not covered.
         const draftHold = category === 'rental' ? getDraftDisputeHold(reg, (u.unitId || u.id || '').toString().trim().toLowerCase()) : null;
         const hasRentalCategory = category === 'rental' && !draftHold;
+        // Disputed unit on a Draft + unpaid invoice: still covered, but painted amber (display only)
+        const draftDisputed = hasRentalCategory ? getDraftUnpaidDisputedEntry(reg, (u.unitId || u.id || '').toString().trim().toLowerCase()) : null;
         const hasCreditCategory = category === 'credit';
 
         // Per-period for a quarterly invoice (see getRegistryCoveragePeriods) — a unit only
@@ -7009,6 +7182,7 @@ function renderUnitOverview(){
                 // Track rental coverage for count
                 if(hasRentalCategory){
                   coveredDays.set(day, (coveredDays.get(day) || 0) + 1);
+                  if(draftDisputed) draftDisputedDays.set(day, reg.wdNumber || '');
                 } else if(draftHold){
                   heldDays.set(day, reg.wdNumber || '');
                 }
@@ -7091,6 +7265,14 @@ function renderUnitOverview(){
           square.style.color = '#991b1b';
           square.style.fontWeight = '600';
           square.title = `Overlap: ${coverageCount} registries cover this day`;
+        } else if(coverageCount === 1 && draftDisputedDays.has(d)){
+          // Amber (solid border): disputed on an invoice that's in Draft and unpaid — still
+          // covered for accruals; the pink dispute number is layered on below.
+          square.style.backgroundColor = '#fef3c7';
+          square.style.border = '1px solid #f59e0b';
+          square.style.color = '#92400e';
+          square.style.fontWeight = '600';
+          square.title = 'In dispute on WD ' + draftDisputedDays.get(d) + ' — invoice in Draft (not in line for payment) and unpaid';
         } else if(coverageCount === 1){
           // Green for single coverage (even if disabled)
           square.style.backgroundColor = '#dcfce7';
@@ -10981,6 +11163,7 @@ function openRegistryEditModal(registry){
   getRegistryUnitDetails(registry).forEach(d => {
     if(d && d.unit) seedFromDetails[d.unit] = { tax: d.tax || '', other: d.other || '', charge: d.charge || '', otherChargeDetails: d.otherChargeDetails || [] };
   });
+  setUnitBreakdownGeneralCharges('registryUnitBreakdown', getRegistryGeneralCharges(registry));
   renderRegistryUnitBreakdown(seedFromDetails);
 
   renderEditRegistryQuarterlyPeriodsReadonly(registry);
@@ -11121,6 +11304,7 @@ if(registryEditSaveBtn){
         breakdownSum += (parseCurrency(c ? c.value : '') || 0) + (parseCurrency(t ? t.value : '') || 0) + (parseCurrency(o ? o.value : '') || 0);
       });
     }
+    breakdownSum += getUnitBreakdownGeneralSum('registryUnitBreakdown');
     if(breakdownSum > 0 && !unitBreakdownMatches('registryUnitBreakdown')){
       alert('The sum of Tax + Other Charges + Amount for the selected units must equal the Total Amount. Edit not saved.');
       return;
@@ -11192,6 +11376,7 @@ if(registryEditSaveBtn){
     registry.units = newUnits;
     registry.unitCount = newUnits.length;
     registry.unitDetails = newUnitDetails;
+    registry.generalCharges = getUnitBreakdownGeneralCharges('registryUnitBreakdown');
     registry.leases = uniqueLeases;
     registry.lease = uniqueLeases.join(', ');
 
@@ -12330,7 +12515,16 @@ function buildUnitCoverageGrid(unit, gridId, popupId, interactive) {
       sq.textContent = d;
 
       // Apply colors matching existing system
-      if(dayState.disabled){
+      // Disputed on a Draft + unpaid invoice (its only coverage): amber like the invoice's other
+      // units, pink day number added below.
+      const draftDisputedLook = dayState.draftDisputed && dayState.rentalCount === 1 && !dayState.manual && !dayState.credit;
+      if(draftDisputedLook){
+        if(dayState.disabled) tdDay.style.background = '#7f1d1d';
+        sq.style.background = '#451a03';
+        sq.style.color = '#fbbf24';
+        sq.style.border = '1px solid #f59e0b';
+        tdDay.title = `In dispute on WD ${dayState.draftDisputedWd} — invoice in Draft (not in line for payment) and unpaid`;
+      } else if(dayState.disabled){
         tdDay.style.background = '#7f1d1d';
         if(dayState.covered){
           sq.style.background = '#166534';
@@ -12366,7 +12560,7 @@ function buildUnitCoverageGrid(unit, gridId, popupId, interactive) {
       if(dayState.disputed){
         sq.style.color = '#f472b6';
         sq.style.fontWeight = '800';
-        tdDay.title = 'Invoice under dispute for this day';
+        tdDay.title = draftDisputedLook ? tdDay.title : 'Invoice under dispute for this day';
       }
 
       // Manual coverage marking — Accruals coverage panel only (interactive mode). A NEW mark
@@ -12512,7 +12706,11 @@ function getDayState(unitIdNorm, y, m, d, registries, invoices, unit){
       if(cat === 'rental'){
         const hold = getDraftDisputeHold(reg, unitIdNorm);
         if(hold){ result.held = true; result.heldWd = hold.wdInvoiceNum || reg.wdNumber || ''; }
-        else { result.rentalCount++; result.covered = true; }
+        else {
+          result.rentalCount++; result.covered = true;
+          // Disputed on a Draft + unpaid invoice: covered, but shown amber (display only)
+          if(getDraftUnpaidDisputedEntry(reg, unitIdNorm)){ result.draftDisputed = true; result.draftDisputedWd = reg.wdNumber || ''; }
+        }
       }
       if(cat === 'credit'){ result.credit = true; }
     });

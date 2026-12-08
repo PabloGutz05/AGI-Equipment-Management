@@ -314,6 +314,9 @@ const DB = {
         // Quarterly leases: any additional periods beyond the registry's own (first) period
         // above, each carrying its own From/To dates and its own per-unit unitDetails.
         periods: (()=>{ const v = DB.parseField(DB.joinSplitField(r, 'periods')); return Array.isArray(v) ? v : []; })(),
+        // Invoice-level charges not tied to any unit (e.g. one Freight line for the whole
+        // invoice). New column — blank on older registries, read as an empty list.
+        generalCharges: (()=>{ const v = DB.parseField(r.generalCharges); return Array.isArray(v) ? v : []; })(),
         comments: DB.parseField(r.comments) || []
       }));
 
@@ -549,6 +552,7 @@ const DB = {
       leases: Array.isArray(record.leases) ? JSON.stringify(record.leases) : (record.leases || '[]'),
       unitDetails: Array.isArray(record.unitDetails) ? JSON.stringify(record.unitDetails) : (record.unitDetails || '[]'),
       periods: Array.isArray(record.periods) ? JSON.stringify(record.periods) : (record.periods || '[]'),
+      generalCharges: Array.isArray(record.generalCharges) ? JSON.stringify(record.generalCharges) : (record.generalCharges || '[]'),
       comments: Array.isArray(record.comments) ? JSON.stringify(record.comments) : (record.comments || '[]')
     };
     DB._applyRegistrySplit(data, record);
@@ -566,6 +570,7 @@ const DB = {
       leases: Array.isArray(record.leases) ? JSON.stringify(record.leases) : (record.leases || '[]'),
       unitDetails: Array.isArray(record.unitDetails) ? JSON.stringify(record.unitDetails) : (record.unitDetails || '[]'),
       periods: Array.isArray(record.periods) ? JSON.stringify(record.periods) : (record.periods || '[]'),
+      generalCharges: Array.isArray(record.generalCharges) ? JSON.stringify(record.generalCharges) : (record.generalCharges || '[]'),
       comments: Array.isArray(record.comments) ? JSON.stringify(record.comments) : (record.comments || '[]')
     };
     DB._applyRegistrySplit(data, record);

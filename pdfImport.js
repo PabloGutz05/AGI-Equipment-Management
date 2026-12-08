@@ -1982,6 +1982,10 @@
         totalAmount: result.newTotal.toFixed(2)
       });
       delete pseudo.period1From; delete pseudo.period1To;
+      // The PDF total is spread over units only — the registry's old General Charges (not tied
+      // to a unit) would be counted twice, so they start empty; the operator re-adds any needed.
+      pseudo.generalCharges = [];
+      if(Array.isArray(reg.generalCharges) && reg.generalCharges.length) notes.push(`The registered invoice had ${reg.generalCharges.length} General Charge(s) (not tied to a unit). They were cleared because the PDF amounts were put on units — add them back with + General if they're still needed.`);
       if(result.usePeriods && slicesOut[0]){ pseudo.period1From = slicesOut[0].from; pseudo.period1To = slicesOut[0].to; }
 
       loadRegistryIntoInvoiceForm(pseudo, { source: `${supplier} PDF ${file.name}`, notes });
