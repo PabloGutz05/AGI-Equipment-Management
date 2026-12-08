@@ -1211,6 +1211,7 @@
     if(typeof updateQuarterlyPeriodsAggregateTotal === 'function') updateQuarterlyPeriodsAggregateTotal();
 
     const wdInput = qs('#invoiceWD'); if(wdInput) wdInput.focus();
+    return true;
   }
 
   // Toyota equivalent of sendToRegistrationTcr(): always a single flat breakdown table (this
@@ -1273,6 +1274,7 @@
     if(typeof updateQuarterlyPeriodsAggregateTotal === 'function') updateQuarterlyPeriodsAggregateTotal();
 
     const wdInput = qs('#invoiceWD'); if(wdInput) wdInput.focus();
+    return true;
   }
 
   function renderReview(){
@@ -1283,8 +1285,9 @@
 
   function sendToRegistration(){
     if(!_reviewData) return;
-    if(_reviewData.type === 'toyota') sendToRegistrationToyota();
-    else sendToRegistrationTcr();
+    const sent = _reviewData.type === 'toyota' ? sendToRegistrationToyota() : sendToRegistrationTcr();
+    // The form now holds the invoice — clear the processor for the next PDF.
+    if(sent) clearImport();
   }
 
   async function handleFile(file){
@@ -1616,6 +1619,7 @@
     if(typeof updateUnitBreakdownTotal === 'function') updateUnitBreakdownTotal('invoiceUnitBreakdown');
     if(typeof updateQuarterlyPeriodsAggregateTotal === 'function') updateQuarterlyPeriodsAggregateTotal();
     const wdInput = qs('#invoiceWD'); if(wdInput) wdInput.focus();
+    return true;
   }
 
   wirePdfDropZone('#fbImportDropZone', '#fbImportFile', '#fbImportStatus', file => {
@@ -1623,7 +1627,10 @@
     handleFortbrandFile(file);
   });
   const fbClearBtn = qs('#fbImportClearBtn'); if(fbClearBtn) fbClearBtn.addEventListener('click', clearFortbrandImport);
-  const fbSendBtn = qs('#fbImportSendBtn'); if(fbSendBtn) fbSendBtn.addEventListener('click', sendToRegistrationFortbrand);
+  const fbSendBtn = qs('#fbImportSendBtn'); if(fbSendBtn) fbSendBtn.addEventListener('click', () => {
+    // The form now holds the invoice — clear the processor for the next PDF.
+    if(sendToRegistrationFortbrand()) clearFortbrandImport();
+  });
 
   // Reads an invoice PDF from one of the accepted suppliers (keys of SUPPLIER_LABELS) into the
   // shape tcrUpdateBuild takes. Returns { supplier, type, header, built, issues } or { error }.
