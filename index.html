@@ -9,7 +9,7 @@
   <meta http-equiv="Expires" content="0">
   <title>AGI Vehicle Lease Management v11.5</title>
   <link rel="icon" type="image/png" href="AGI-Standard-logo-Blue-2025 2.png">
-  <link rel="stylesheet" href="styles.css?v=11.99">
+  <link rel="stylesheet" href="styles.css?v=12.00">
 </head>
 <body>
   <header>
@@ -17,7 +17,7 @@
       <img id="agiLogo" src="AGI-Standard-logo-Blue-2025 2.png" alt="AGI logo">
       <div>
         <h1>AGI Vehicle Lease Management</h1>
-        <div id="userInfo" style="display:none;font-size:13px;color:#6b7280;margin-top:4px;"></div>
+        <div id="userInfo" style="display:none;font-size:13px;color:var(--muted);margin-top:4px;"></div>
       </div>
     </a>
     <div class="header-weather-bar" aria-label="Time and weather for Miami and Hermosillo">
@@ -58,8 +58,8 @@
         <div class="form-actions">
           <button type="submit">Sign in</button>
         </div>
-        <div style="margin-top:16px;text-align:center;border-top:1px solid #e5e7eb;padding-top:16px;">
-          <label class="file-label" style="display:inline-block;padding:8px 16px;background:#f3f4f6;color:#374151;border:1px solid #d1d5db;border-radius:6px;cursor:pointer;font-size:14px;font-weight:500;">
+        <div style="margin-top:16px;text-align:center;border-top:1px solid var(--border);padding-top:16px;">
+          <label class="file-label" style="display:inline-block;padding:8px 16px;background:#f3f4f6;color:var(--text-strong);border:1px solid var(--border-strong);border-radius:6px;cursor:pointer;font-size:14px;font-weight:500;">
             Import JSON Data
             <input type="file" id="loginImportInput" accept="application/json" style="display:none;">
           </label>
@@ -169,8 +169,8 @@
               <strong>Drop the supplier's invoice PDF here</strong> to refill this form from it, or click to browse
               <div style="margin-top:6px;display:flex;gap:6px;justify-content:center;flex-wrap:wrap;align-items:center;">
                 <span class="small-muted">Accepted suppliers only:</span>
-                <span style="background:#e0f2fe;color:#075985;border:1px solid #7dd3fc;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600;">TCR Americas</span>
-                <span style="background:#e0f2fe;color:#075985;border:1px solid #7dd3fc;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600;">Fortbrand</span>
+                <span class="supplier-chip">TCR Americas</span>
+                <span class="supplier-chip">Fortbrand</span>
               </div>
               <div id="invoiceReplaceDropFileName" class="small-muted" style="margin-top:4px;"></div>
             </div>
@@ -187,21 +187,21 @@
               <input type="hidden" id="invoiceComment" name="invoiceComment" value="">
             </div>
             <div class="invoice-form-row">
-              <label style="display:flex;flex-direction:column;gap:2px;">
-                <span style="font-size:11px;font-weight:600;color:#6b7280;">Supplier Inv. Date</span>
+              <label class="field-stack-tight">
+                <span class="caption-muted">Supplier Inv. Date</span>
                 <input id="invoiceSupplierInvoiceDate" name="invoiceSupplierInvoiceDate" type="date">
               </label>
-              <label style="display:flex;flex-direction:column;gap:2px;" title="The invoice's overall declared period — general information about the invoice. For a quarterly lease, each period table below declares its own From/To sub-range, which must fall within this range.">
-                <span style="font-size:11px;font-weight:600;color:#6b7280;">From</span>
+              <label class="field-stack-tight" title="The invoice's overall declared period — general information about the invoice. For a quarterly lease, each period table below declares its own From/To sub-range, which must fall within this range.">
+                <span class="caption-muted">From</span>
                 <input id="invoicePeriodStart" name="invoicePeriodStart" type="date">
               </label>
-              <label style="display:flex;flex-direction:column;gap:2px;" title="The invoice's overall declared period — general information about the invoice. For a quarterly lease, each period table below declares its own From/To sub-range, which must fall within this range.">
-                <span style="font-size:11px;font-weight:600;color:#6b7280;">To</span>
+              <label class="field-stack-tight" title="The invoice's overall declared period — general information about the invoice. For a quarterly lease, each period table below declares its own From/To sub-range, which must fall within this range.">
+                <span class="caption-muted">To</span>
                 <input id="invoicePeriodEnd" name="invoicePeriodEnd" type="date">
               </label>
               <!-- Submitted date: pre-filled to today's date (editable) -->
-              <label style="display:flex;flex-direction:column;gap:2px;">
-                <span style="font-size:11px;font-weight:600;color:#6b7280;">Submitted</span>
+              <label class="field-stack-tight">
+                <span class="caption-muted">Submitted</span>
                 <input id="invoiceSubmitted" name="invoiceSubmitted" type="date">
               </label>
             </div>
@@ -263,8 +263,8 @@
         </div>
         <!-- Registry search: comma "," = OR, semicolon ";" = AND (same convention as every other search bar) -->
         <div id="registrySearchContainer" style="margin:12px 0 4px;display:flex;gap:8px;align-items:center;">
-          <label style="font-weight:600;font-size:13px;">Search:</label>
-          <input type="text" id="registrySearchInput" placeholder='Filter by WD, Doc, unit, lease, category, supplier, company, dates... ("," = or, ";" = and, "term." = exact)' style="padding:6px 10px;border:1px solid #e6e9ee;border-radius:6px;font-size:13px;flex:1;box-sizing:border-box;">
+          <label class="field-label">Search:</label>
+          <input type="text" id="registrySearchInput" placeholder='Filter by WD, Doc, unit, lease, category, supplier, company, dates... ("," = or, ";" = and, "term." = exact)' style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;flex:1;box-sizing:border-box;">
           <button type="button" id="registrySearchBtn" style="padding:6px 16px;border-radius:6px;font-size:13px;cursor:pointer;">Search</button>
         </div>
         <!-- Registry list: shows registrations of submitted invoices (grouped submissions) -->
@@ -289,12 +289,12 @@
           <h3 class="invoice-registration-block-title">General Invoice Reader</h3>
           <div style="margin-top:-4px;margin-bottom:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <span class="small-muted">Suppliers it can read:</span>
-            <span style="background:#e0f2fe;color:#075985;border:1px solid #7dd3fc;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600;">TCR Americas</span>
-            <span style="background:#e0f2fe;color:#075985;border:1px solid #7dd3fc;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600;">Toyota Industries Commercial Finance</span>
-            <span style="background:#e0f2fe;color:#075985;border:1px solid #7dd3fc;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600;">Fortbrand Services</span>
+            <span class="supplier-chip">TCR Americas</span>
+            <span class="supplier-chip">Toyota Industries Commercial Finance</span>
+            <span class="supplier-chip">Fortbrand Services</span>
           </div>
           <p class="small-muted" style="margin-top:0;">The supplier is detected from the PDF itself; any other PDF is rejected without importing anything. TCR Americas: quarterly usage-detail invoices (per-unit Labour/Parts/Usage rows, repeated per billed month). Toyota: one block per lease contract with its charges. Fortbrand: lease GSE invoices (RPM Posted Invoice RI…): each unit's rent and tax, the extra charges listed under it (Freight, Refurb…) as named Other Charges, and charges tied to no unit as General Charges.</p>
-          <div id="pdfImportDropZone" role="button" tabindex="0" style="border:2px dashed #cbd5e1;border-radius:8px;padding:22px 16px;text-align:center;background:#f8fafc;color:#475569;font-size:13px;cursor:pointer;margin-bottom:10px;transition:background .15s,border-color .15s;">
+          <div class="pdf-drop-zone" id="pdfImportDropZone" role="button" tabindex="0">
             <strong>Drop the invoice PDF here</strong> or click to browse
             <div id="pdfImportDropFileName" class="small-muted" style="margin-top:4px;"></div>
           </div>
@@ -338,7 +338,7 @@
           <div id="tcrUpdateMatches" style="margin-bottom:10px;"></div>
           <div id="tcrUpdateInvoice" style="display:none;">
             <div id="tcrUpdateCurrent" style="margin-bottom:14px;"></div>
-            <div id="tcrUpdateDropZone" role="button" tabindex="0" style="border:2px dashed #cbd5e1;border-radius:8px;padding:22px 16px;text-align:center;background:#f8fafc;color:#475569;font-size:13px;cursor:pointer;margin-bottom:10px;transition:background .15s,border-color .15s;">
+            <div class="pdf-drop-zone" id="tcrUpdateDropZone" role="button" tabindex="0">
               <strong>Drop the updated TCR invoice PDF here</strong> or click to browse
               <div id="tcrUpdateDropFileName" class="small-muted" style="margin-top:4px;"></div>
             </div>
@@ -370,19 +370,19 @@
           <div id="unitFixResults" style="display:none;">
             <div id="unitFixList" style="margin-bottom:12px;"></div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px;border:1px solid #d7dce2;border-radius:8px;background:#fff;margin-bottom:12px;">
-              <label for="unitFixNewId" style="font-weight:600;font-size:13px;">New Unit ID:</label>
+              <label class="field-label" for="unitFixNewId">New Unit ID:</label>
               <input type="text" id="unitFixNewId" placeholder="e.g. serial number" style="min-width:200px;">
               <button type="button" id="unitFixApplyBtn" class="btn-primary">Apply to all listed invoices</button>
               <span id="unitFixRenameStatus" class="small-muted"></span>
             </div>
             <div id="unitFixDetail" style="display:none;border:1px solid #d7dce2;border-radius:8px;padding:12px;background:#fff;margin-bottom:12px;">
               <div id="unitFixDetailInfo" style="margin-bottom:14px;"></div>
-              <div id="unitFixDropZone" role="button" tabindex="0" style="border:2px dashed #cbd5e1;border-radius:8px;padding:22px 16px;text-align:center;background:#f8fafc;color:#475569;font-size:13px;cursor:pointer;margin-bottom:10px;transition:background .15s,border-color .15s;">
+              <div class="pdf-drop-zone" id="unitFixDropZone" role="button" tabindex="0">
                 <strong>Drop this invoice's supplier PDF here</strong> to replace its information, or click to browse
                 <div style="margin-top:6px;display:flex;gap:6px;justify-content:center;flex-wrap:wrap;align-items:center;">
                   <span class="small-muted">Accepted suppliers only:</span>
-                  <span style="background:#e0f2fe;color:#075985;border:1px solid #7dd3fc;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600;">TCR Americas</span>
-                  <span style="background:#e0f2fe;color:#075985;border:1px solid #7dd3fc;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600;">Fortbrand</span>
+                  <span class="supplier-chip">TCR Americas</span>
+                  <span class="supplier-chip">Fortbrand</span>
                 </div>
                 <div id="unitFixDropFileName" class="small-muted" style="margin-top:4px;"></div>
               </div>
@@ -410,9 +410,9 @@
              one coverage panel on the right (physically relocated between them by
              switchAccrualsSubTab), just with the Accrue Unit box hidden on Manual Coverage. -->
         <div style="display:flex;gap:8px;margin-bottom:16px;">
-          <button type="button" class="accruals-subtab-btn" data-subtab="missing" style="padding:8px 16px;border-radius:6px;border:none;font-weight:600;font-size:13px;cursor:pointer;background:#0b74de;color:#fff;">Missing Periods</button>
-          <button type="button" class="accruals-subtab-btn" data-subtab="manual" style="padding:8px 16px;border-radius:6px;border:none;font-weight:600;font-size:13px;cursor:pointer;background:#eef2f7;color:#374151;">Manual Coverage</button>
-          <button type="button" class="accruals-subtab-btn" data-subtab="review" style="padding:8px 16px;border-radius:6px;border:none;font-weight:600;font-size:13px;cursor:pointer;background:#eef2f7;color:#374151;">Month Review</button>
+          <button type="button" class="accruals-subtab-btn" data-subtab="missing" style="padding:8px 16px;border-radius:6px;border:none;font-weight:600;font-size:13px;cursor:pointer;background:var(--accent);color:#fff;">Missing Periods</button>
+          <button type="button" class="accruals-subtab-btn" data-subtab="manual" style="padding:8px 16px;border-radius:6px;border:none;font-weight:600;font-size:13px;cursor:pointer;background:var(--border-soft);color:var(--text-strong);">Manual Coverage</button>
+          <button type="button" class="accruals-subtab-btn" data-subtab="review" style="padding:8px 16px;border-radius:6px;border:none;font-weight:600;font-size:13px;cursor:pointer;background:var(--border-soft);color:var(--text-strong);">Month Review</button>
         </div>
 
         <!-- Provisional working tables used to extract/clean up the data behind the real
@@ -426,11 +426,11 @@
                verify a missing period against its calendar without leaving this tab. -->
           <div style="display:flex;gap:16px;align-items:flex-start;">
             <div style="flex:1 1 42%;min-width:280px;">
-              <div id="accrualsMissingPeriodsTable" class="no-native-scrollbar" style="overflow:auto;max-height:530px;border:1px solid #eef2f7;border-radius:6px;"></div>
+              <div id="accrualsMissingPeriodsTable" class="no-native-scrollbar" style="overflow:auto;max-height:530px;border:1px solid var(--border-soft);border-radius:6px;"></div>
             </div>
             <div id="accrualsPanelSlotMissing" style="flex:1 1 58%;min-width:640px;max-width:780px;position:sticky;top:12px;">
               <div id="accrualsCoveragePanel" style="background:#0f1117;border-radius:16px;overflow:hidden;font-family:'DM Sans',system-ui,sans-serif;color:#e8eaf0;box-shadow:0 8px 24px rgba(0,0,0,0.14);">
-                <div id="accrualsPanelEmpty" style="padding:48px 20px;text-align:center;color:#6b7280;font-size:13px;">Select a row from the list to preview its coverage history.</div>
+                <div id="accrualsPanelEmpty" style="padding:48px 20px;text-align:center;color:var(--muted);font-size:13px;">Select a row from the list to preview its coverage history.</div>
                 <div id="accrualsPanelContent" style="display:none;">
                   <div style="background:#161b27;padding:16px 20px;border-bottom:1px solid #1e2535;">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
@@ -440,7 +440,7 @@
                         <span id="accrualsPanelStatus" style="font-size:11px;font-weight:600;padding:3px 10px;border-radius:20px;white-space:nowrap;"></span>
                       </div>
                       <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-                        <span id="accrualsPanelNav" style="font-size:12px;color:#6b7280;white-space:nowrap;"></span>
+                        <span id="accrualsPanelNav" style="font-size:12px;color:var(--muted);white-space:nowrap;"></span>
                         <button id="accrualsPanelPrev" type="button" style="background:#1e2535;border:none;color:#9ca3af;width:28px;height:28px;border-radius:6px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;">‹</button>
                         <button id="accrualsPanelNext" type="button" style="background:#1e2535;border:none;color:#9ca3af;width:28px;height:28px;border-radius:6px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;">›</button>
                       </div>
@@ -457,7 +457,7 @@
                           <button id="accrualsPanelClearBtn" type="button" disabled title="Discard this session's pending clicks/drags — anything already accepted before is left untouched" style="width:100%;padding:6px;border-radius:6px;border:1px solid #6d28d9;background:transparent;color:#c4b5fd;font-weight:600;font-size:11px;cursor:not-allowed;opacity:0.4;">Clear selection</button>
                         </div>
                         <div id="accrualsAccrueUnitBox" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:#0b1f33;border:1px solid #1e3a5f;border-radius:8px;padding:10px;">
-                          <button id="accrualsAccrueUnitBtn" type="button" title="Accrues only the period currently selected in the list — other periods for this unit are unaffected" style="width:100%;padding:8px;border-radius:6px;border:none;background:#0b74de;color:#fff;font-weight:700;font-size:12px;cursor:pointer;">Accrue Period</button>
+                          <button id="accrualsAccrueUnitBtn" type="button" title="Accrues only the period currently selected in the list — other periods for this unit are unaffected" style="width:100%;padding:8px;border-radius:6px;border:none;background:var(--accent);color:#fff;font-weight:700;font-size:12px;cursor:pointer;">Accrue Period</button>
                           <span id="accrualsAccrueUndoLabel" style="display:none;font-size:11px;color:#93c5fd;text-decoration:underline;cursor:pointer;text-align:center;"></span>
                           <button id="accrualsNotAccruableBtn" type="button" title="Weekly/Quarterly leases aren't accrued — send only the period currently selected in the list to the Not Accruable list instead of leaving it stuck in Missing Periods" style="width:100%;padding:8px;border-radius:6px;border:1px solid #4b5563;background:transparent;color:#9ca3af;font-weight:700;font-size:12px;cursor:pointer;">Not Accruable</button>
                         </div>
@@ -470,15 +470,15 @@
                       <span style="font-size:11px;color:#4b5563;">— click a day or month label for invoice details</span>
                     </div>
                     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-                      <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#22c55e;border-radius:2px;"></div>Rental charge</div>
-                      <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#ef4444;border-radius:2px;opacity:0.6;"></div>Overlap</div>
-                      <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;border:2px solid #eab308;border-radius:2px;"></div>Credit</div>
-                      <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#dc2626;border-radius:2px;"></div>Disabled</div>
-                      <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#1e2535;border:1px solid #374151;border-radius:2px;"></div>Pending</div>
-                      <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#581c87;border:1px solid #a855f7;border-radius:2px;"></div>Manual coverage</div>
-                      <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;" title="Billed on an invoice that is in Draft (uploaded to Workday, not in line for payment) because of a dispute on other units, and not paid. Not covered: the period goes to Accruals. Unpaid periods of 7 days or less are voided (no accrual)."><div style="width:12px;height:12px;background:#451a03;border:1px dashed #f59e0b;border-radius:2px;"></div>Draft hold (unpaid)</div>
-                      <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;" title="This unit is one of the disputed units on an invoice that is in Draft and not paid. Amber = Draft and unpaid, pink number = this unit's period is in dispute. Display only: coverage for Accruals is unchanged."><div style="width:12px;height:12px;background:#451a03;border:1px solid #f59e0b;border-radius:2px;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:800;color:#f472b6;">1</div>In dispute (Draft, unpaid)</div>
-                      <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;" title="Pink bold day number: the invoice covering this day is in Invoice Dispute Tracking for this unit."><span style="color:#f472b6;font-weight:800;font-size:12px;">1</span>Invoice in dispute</div>
+                      <div class="legend-item"><div style="width:12px;height:12px;background:#22c55e;border-radius:2px;"></div>Rental charge</div>
+                      <div class="legend-item"><div style="width:12px;height:12px;background:var(--danger);border-radius:2px;opacity:0.6;"></div>Overlap</div>
+                      <div class="legend-item"><div style="width:12px;height:12px;border:2px solid #eab308;border-radius:2px;"></div>Credit</div>
+                      <div class="legend-item"><div style="width:12px;height:12px;background:var(--danger-strong);border-radius:2px;"></div>Disabled</div>
+                      <div class="legend-item"><div style="width:12px;height:12px;background:#1e2535;border:1px solid var(--text-strong);border-radius:2px;"></div>Pending</div>
+                      <div class="legend-item"><div style="width:12px;height:12px;background:#581c87;border:1px solid #a855f7;border-radius:2px;"></div>Manual coverage</div>
+                      <div class="legend-item" title="Billed on an invoice that is in Draft (uploaded to Workday, not in line for payment) because of a dispute on other units, and not paid. Not covered: the period goes to Accruals. Unpaid periods of 7 days or less are voided (no accrual)."><div style="width:12px;height:12px;background:#451a03;border:1px dashed #f59e0b;border-radius:2px;"></div>Draft hold (unpaid)</div>
+                      <div class="legend-item" title="This unit is one of the disputed units on an invoice that is in Draft and not paid. Amber = Draft and unpaid, pink number = this unit's period is in dispute. Display only: coverage for Accruals is unchanged."><div style="width:12px;height:12px;background:#451a03;border:1px solid #f59e0b;border-radius:2px;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:800;color:#f472b6;">1</div>In dispute (Draft, unpaid)</div>
+                      <div class="legend-item" title="Pink bold day number: the invoice covering this day is in Invoice Dispute Tracking for this unit."><span style="color:#f472b6;font-weight:800;font-size:12px;">1</span>Invoice in dispute</div>
                     </div>
                     <div id="accrualsPanelGrid" class="no-native-scrollbar" style="overflow-x:auto;"></div>
                     <div id="accrualsPanelPopup" style="display:none;margin-top:12px;background:#161b27;border:1px solid #1e2535;border-radius:10px;padding:14px;"></div>
@@ -492,19 +492,19 @@
           <!-- Periods moved out of the review list above via "Accrue Unit" — a unit's periods
                land here once they're settled and ready to be delivered as part of the accrual
                document. Columns match the review list for now; amounts/format TBD. -->
-          <div style="margin-top:20px;padding-top:16px;border-top:1px solid #e6e9ee;">
+          <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);">
             <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
               <h3 class="settings-block-title" style="margin:0;">Periods Ready to Accrue</h3>
-              <div style="display:flex;align-items:center;gap:8px;">
+              <div class="row-center-sm">
                 <select id="accrualsAccrueMonthSelect" style="font-size:12px;padding:4px 8px;height:auto;"></select>
                 <select id="accrualsAccrueYearSelect" style="font-size:12px;padding:4px 8px;height:auto;"></select>
-                <button id="accrualsDownloadDeliverableBtn" type="button" title="Export the currently-open Periods Ready to Accrue batch to Excel — Accumulated and Current Amount on separate tabs" style="padding:6px 12px;border-radius:6px;border:1px solid #0b74de;background:#0b74de;color:#fff;font-weight:700;font-size:12px;cursor:pointer;">Download Deliverable</button>
+                <button id="accrualsDownloadDeliverableBtn" type="button" title="Export the currently-open Periods Ready to Accrue batch to Excel — Accumulated and Current Amount on separate tabs" style="padding:6px 12px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;font-weight:700;font-size:12px;cursor:pointer;">Download Deliverable</button>
                 <button id="accrualsAdjustBtn" type="button" class="dev-only-tool" style="display:none;padding:6px 12px;border-radius:6px;border:1px solid #b45309;background:#fffbeb;color:#92400e;font-weight:700;font-size:12px;cursor:pointer;">⚠ Adjustments</button>
                 <button id="accrualsCloseMonthBtn" type="button" style="padding:6px 12px;border-radius:6px;border:none;background:#b91c1c;color:#fff;font-weight:700;font-size:12px;cursor:pointer;">Close Month Accruals</button>
               </div>
             </div>
             <div id="accrualsAccruedSummary" class="small-muted" style="margin-bottom:8px;">No periods accrued yet.</div>
-            <div id="accrualsAccruedTable" class="no-native-scrollbar" style="overflow:auto;max-height:400px;border:1px solid #eef2f7;border-radius:6px;"></div>
+            <div id="accrualsAccruedTable" class="no-native-scrollbar" style="overflow:auto;max-height:400px;border:1px solid var(--border-soft);border-radius:6px;"></div>
             <div id="accrualsAdjustmentsBanner" style="display:none;margin-top:8px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:6px;padding:8px 10px;font-size:12px;"></div>
           </div>
 
@@ -512,10 +512,10 @@
                Quarterly leases aren't accrued, but their missing periods still needed a way out
                of the review list above besides being genuinely covered. Permanently excluded
                from Missing Periods (like Manual Coverage) rather than closed/dollar-tracked. -->
-          <div style="margin-top:20px;padding-top:16px;border-top:1px solid #e6e9ee;">
+          <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);">
             <h3 class="settings-block-title" style="margin:0 0 8px 0;">Not Accruable</h3>
             <div id="accrualsNotAccruableSummary" class="small-muted" style="margin-bottom:8px;">No periods marked not accruable.</div>
-            <div id="accrualsNotAccruableTable" class="no-native-scrollbar" style="overflow:auto;max-height:400px;border:1px solid #eef2f7;border-radius:6px;"></div>
+            <div id="accrualsNotAccruableTable" class="no-native-scrollbar" style="overflow:auto;max-height:400px;border:1px solid var(--border-soft);border-radius:6px;"></div>
           </div>
         </div>
         </div>
@@ -529,7 +529,7 @@
           <div id="accrualsManualPeriodsSummary" class="small-muted" style="margin-bottom:8px"></div>
           <div style="display:flex;gap:16px;align-items:flex-start;">
             <div style="flex:1 1 42%;min-width:280px;">
-              <div id="accrualsManualPeriodsTable" class="no-native-scrollbar" style="overflow:auto;max-height:530px;border:1px solid #eef2f7;border-radius:6px;"></div>
+              <div id="accrualsManualPeriodsTable" class="no-native-scrollbar" style="overflow:auto;max-height:530px;border:1px solid var(--border-soft);border-radius:6px;"></div>
             </div>
             <div id="accrualsPanelSlotManual" style="flex:1 1 58%;min-width:640px;max-width:780px;position:sticky;top:12px;"></div>
           </div>
@@ -549,7 +549,7 @@
             </select>
           </div>
           <div id="accrualsReviewSummary" class="small-muted" style="margin-bottom:8px;"></div>
-          <div id="accrualsReviewTable" style="overflow:auto;max-height:620px;border:1px solid #eef2f7;border-radius:6px;"></div>
+          <div id="accrualsReviewTable" style="overflow:auto;max-height:620px;border:1px solid var(--border-soft);border-radius:6px;"></div>
         </div>
         </div>
       </div>
@@ -565,41 +565,41 @@
                  dispute — WD Invoice Num is looked up here and everything below is pulled
                  read-only from that registry rather than entered by hand. -->
             <div class="invoice-form-row">
-              <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-                <span style="font-weight:600;font-size:13px;">WD Invoice Num</span>
+              <label class="field-col">
+                <span class="field-label">WD Invoice Num</span>
                 <input id="itWdInvoiceNum" type="text" placeholder="WD Invoice Num">
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-                <span style="font-weight:600;font-size:13px;">Supplier Invoice Doc</span>
-                <input id="itSupplierInvoiceDoc" type="text" placeholder="—" readonly style="background:#f3f4f6;color:#6b7280;">
+              <label class="field-col">
+                <span class="field-label">Supplier Invoice Doc</span>
+                <input id="itSupplierInvoiceDoc" type="text" placeholder="—" readonly style="background:#f3f4f6;color:var(--muted);">
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-                <span style="font-weight:600;font-size:13px;">Invoice Amount</span>
-                <input id="itInvoiceAmount" type="text" class="money-input" inputmode="decimal" placeholder="0.00" readonly style="background:#f3f4f6;color:#6b7280;">
+              <label class="field-col">
+                <span class="field-label">Invoice Amount</span>
+                <input id="itInvoiceAmount" type="text" class="money-input" inputmode="decimal" placeholder="0.00" readonly style="background:#f3f4f6;color:var(--muted);">
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-                <span style="font-weight:600;font-size:13px;">WD Invoice Date</span>
-                <input id="itWdInvoiceDate" type="text" placeholder="—" readonly style="background:#f3f4f6;color:#6b7280;">
+              <label class="field-col">
+                <span class="field-label">WD Invoice Date</span>
+                <input id="itWdInvoiceDate" type="text" placeholder="—" readonly style="background:#f3f4f6;color:var(--muted);">
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-                <span style="font-weight:600;font-size:13px;">From Date</span>
-                <input id="itFromDate" type="text" placeholder="—" readonly style="background:#f3f4f6;color:#6b7280;">
+              <label class="field-col">
+                <span class="field-label">From Date</span>
+                <input id="itFromDate" type="text" placeholder="—" readonly style="background:#f3f4f6;color:var(--muted);">
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-                <span style="font-weight:600;font-size:13px;">To Date</span>
-                <input id="itToDate" type="text" placeholder="—" readonly style="background:#f3f4f6;color:#6b7280;">
+              <label class="field-col">
+                <span class="field-label">To Date</span>
+                <input id="itToDate" type="text" placeholder="—" readonly style="background:#f3f4f6;color:var(--muted);">
               </label>
             </div>
             <div id="itWdLookupNote" class="small-muted" style="margin:-4px 0 4px;"></div>
 
             <div class="invoice-form-row">
-              <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-                <span style="font-weight:600;font-size:13px;">Supplier</span>
-                <select id="itSupplier" disabled style="background:#f3f4f6;color:#6b7280;"><option value="">Look up a WD Invoice Num above</option></select>
+              <label class="field-col">
+                <span class="field-label">Supplier</span>
+                <select id="itSupplier" disabled style="background:#f3f4f6;color:var(--muted);"><option value="">Look up a WD Invoice Num above</option></select>
               </label>
               <label style="display:flex;flex-direction:column;gap:4px;flex:2 1 220px;">
-                <span style="font-weight:600;font-size:13px;">Lease(s)</span>
-                <input id="itLeaseSummary" type="text" placeholder="—" readonly style="background:#f3f4f6;color:#6b7280;">
+                <span class="field-label">Lease(s)</span>
+                <input id="itLeaseSummary" type="text" placeholder="—" readonly style="background:#f3f4f6;color:var(--muted);">
               </label>
             </div>
 
@@ -609,16 +609,16 @@
             <div id="itUnitAmountBreakdown" class="invoice-unit-breakdown" style="display:none"></div>
 
             <div class="invoice-form-row">
-              <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-                <span style="font-weight:600;font-size:13px;">Amount in Dispute</span>
+              <label class="field-col">
+                <span class="field-label">Amount in Dispute</span>
                 <input id="itAmountInDispute" type="text" class="money-input" inputmode="decimal" placeholder="0.00">
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-                <span style="font-weight:600;font-size:13px;">Amount Due</span>
-                <input id="itAmountDue" type="text" class="money-input" inputmode="decimal" placeholder="0.00" readonly style="background:#f3f4f6;color:#6b7280;">
+              <label class="field-col">
+                <span class="field-label">Amount Due</span>
+                <input id="itAmountDue" type="text" class="money-input" inputmode="decimal" placeholder="0.00" readonly style="background:#f3f4f6;color:var(--muted);">
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-                <span style="font-weight:600;font-size:13px;">Invoice Status</span>
+              <label class="field-col">
+                <span class="field-label">Invoice Status</span>
                 <select id="itInvoiceStatus">
                   <option value="">Select</option>
                   <option value="Approved">Approved</option>
@@ -626,8 +626,8 @@
                   <option value="Cancelled">Cancelled</option>
                 </select>
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-                <span style="font-weight:600;font-size:13px;">Payment Status</span>
+              <label class="field-col">
+                <span class="field-label">Payment Status</span>
                 <select id="itPaymentStatus">
                   <option value="">Select</option>
                   <option value="Paid">Paid</option>
@@ -637,16 +637,16 @@
             </div>
 
             <div class="invoice-form-row">
-              <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 220px;">
-                <span style="font-weight:600;font-size:13px;">Description of Issue</span>
-                <textarea id="itDescriptionOfIssue" rows="2" placeholder="Description of Issue" style="padding:8px;border:1px solid #e6e9ee;border-radius:6px;font-family:inherit;font-size:13px;resize:vertical;"></textarea>
+              <label class="field-col-wide">
+                <span class="field-label">Description of Issue</span>
+                <textarea id="itDescriptionOfIssue" rows="2" placeholder="Description of Issue" style="padding:8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;resize:vertical;"></textarea>
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 220px;">
-                <span style="font-weight:600;font-size:13px;">Request</span>
-                <textarea id="itRequest" rows="2" placeholder="Request" style="padding:8px;border:1px solid #e6e9ee;border-radius:6px;font-family:inherit;font-size:13px;resize:vertical;"></textarea>
+              <label class="field-col-wide">
+                <span class="field-label">Request</span>
+                <textarea id="itRequest" rows="2" placeholder="Request" style="padding:8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;resize:vertical;"></textarea>
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-                <span style="font-weight:600;font-size:13px;">Status</span>
+              <label class="field-col">
+                <span class="field-label">Status</span>
                 <select id="itStatus">
                   <option value="">Select</option>
                   <option value="Pending">Pending</option>
@@ -668,9 +668,9 @@
             <h3 class="settings-block-title" style="margin:0;">Tracked Invoices</h3>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
               <span id="itFilterSummary" class="small-muted" style="font-size:12px;"></span>
-              <button id="itClearFiltersBtn" type="button" style="display:none;padding:6px 12px;border-radius:6px;border:1px solid #d1d5db;background:#fff;color:#374151;font-weight:600;font-size:12px;cursor:pointer;">Clear Filters</button>
-              <button id="itRefreshAllBtn" type="button" title="Re-sync every tracked invoice entry's amounts and other derived fields from its source registry" style="padding:6px 12px;border-radius:6px;border:1px solid #0b74de;background:#fff;color:#0b74de;font-weight:700;font-size:12px;cursor:pointer;">↺ Refresh All</button>
-              <button id="itDownloadReportBtn" type="button" title="Export the Tracked Invoices table to Excel, with a Comments column gathering each entry's manually-written binnacle notes" style="padding:6px 12px;border-radius:6px;border:1px solid #0b74de;background:#0b74de;color:#fff;font-weight:700;font-size:12px;cursor:pointer;">Download Report</button>
+              <button id="itClearFiltersBtn" type="button" style="display:none;padding:6px 12px;border-radius:6px;border:1px solid var(--border-strong);background:#fff;color:var(--text-strong);font-weight:600;font-size:12px;cursor:pointer;">Clear Filters</button>
+              <button id="itRefreshAllBtn" type="button" title="Re-sync every tracked invoice entry's amounts and other derived fields from its source registry" style="padding:6px 12px;border-radius:6px;border:1px solid var(--accent);background:#fff;color:var(--accent);font-weight:700;font-size:12px;cursor:pointer;">↺ Refresh All</button>
+              <button id="itDownloadReportBtn" type="button" title="Export the Tracked Invoices table to Excel, with a Comments column gathering each entry's manually-written binnacle notes" style="padding:6px 12px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;font-weight:700;font-size:12px;cursor:pointer;">Download Report</button>
             </div>
           </div>
           <div id="itTableScrollWrap" class="invisible-scroll" style="overflow:auto;">
@@ -736,6 +736,7 @@
           <input id="unitNotes" name="unitNotes" placeholder="Notes">
           <button type="submit">New</button>
         </form>
+        <div class="table-scroll">
         <table id="unitTable" class="list table">
           <thead>
             <tr>
@@ -757,6 +758,7 @@
           </thead>
           <tbody id="unitList"></tbody>
         </table>
+        </div>
       </div>
 
       <div id="leaseControl" class="tab-panel">
@@ -875,6 +877,7 @@
 
             <button type="submit">New</button>
         </form>
+        <div class="table-scroll">
         <table id="leaseTable" class="list table">
           <thead>
             <tr>
@@ -890,6 +893,7 @@
           </thead>
           <tbody id="leaseList"></tbody>
         </table>
+        </div>
       </div>
 
       <!-- =================== CC CONTROL =================== -->
@@ -902,7 +906,7 @@
           <input id="ccLocation" placeholder="Location" style="min-width:140px;">
           <input id="ccAddress" placeholder="Primary Full Address" style="min-width:220px;flex:1;">
           <button id="ccAddBtn">Add</button>
-          <button id="ccCancelBtn" style="display:none;background:#6b7280;">Cancel</button>
+          <button id="ccCancelBtn" style="display:none;background:var(--muted);">Cancel</button>
         </div>
         <div style="overflow-x:auto;margin-top:8px;">
           <table id="ccTable">
@@ -963,12 +967,14 @@
             <button type="button" id="userCancelBtn" style="display:none">Cancel</button>
           </form>
 
+          <div class="table-scroll">
           <table id="userTable" class="list">
             <thead>
               <tr><th style="width:40px">#</th><th>Name</th><th>Last Name</th><th>Username</th><th>Role</th><th style="width:160px">Actions</th></tr>
             </thead>
             <tbody id="userList"></tbody>
           </table>
+          </div>
         </div>
       </div>
       <div id="developer" class="tab-panel">
@@ -976,13 +982,13 @@
         <div class="small-muted" style="margin-bottom:20px;">Upload data directly to each tab using the buttons below.</div>
 
         <!-- Data Management Actions -->
-        <div style="display:flex;gap:12px;align-items:center;margin-bottom:24px;padding:16px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:8px;">
-          <button id="exportBtn" style="padding:8px 18px;background:#0b74de;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600;font-size:13px;">Export JSON</button>
-          <label class="file-label" style="padding:8px 18px;background:#0b74de;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600;font-size:13px;display:inline-flex;align-items:center;">
+        <div style="display:flex;gap:12px;align-items:center;margin-bottom:24px;padding:16px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;">
+          <button id="exportBtn" style="padding:8px 18px;background:var(--accent);color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600;font-size:13px;">Export JSON</button>
+          <label class="file-label" style="padding:8px 18px;background:var(--accent);color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600;font-size:13px;display:inline-flex;align-items:center;">
             Import JSON
             <input type="file" id="importInput" accept="application/json" style="display:none;">
           </label>
-          <button id="clearDataBtn" style="padding:8px 18px;background:#fff;color:#dc2626;border:1px solid #dc2626;border-radius:6px;cursor:pointer;font-weight:600;font-size:13px;margin-left:auto;">Clear Data</button>
+          <button id="clearDataBtn" style="padding:8px 18px;background:#fff;color:var(--danger-strong);border:1px solid var(--danger-strong);border-radius:6px;cursor:pointer;font-weight:600;font-size:13px;margin-left:auto;">Clear Data</button>
         </div>
 
         <!-- Download All Data Button -->
@@ -997,13 +1003,13 @@
         </div>
         
         <!-- Invoices Upload -->
-        <div style="background:#f8fafc;border:1px solid #e5e7eb;padding:16px;border-radius:8px;margin-bottom:16px;">
+        <div class="panel-soft">
           <h3 style="margin-top:0;margin-bottom:12px;font-size:16px;">Invoices</h3>
           <div style="display:flex;gap:12px;">
             <label style="flex:1;">
-              <input type="file" id="uploadInvoicesFile" accept=".csv,.json" style="width:100%;padding:8px;border:1px solid #e5e7eb;border-radius:6px;">
+              <input type="file" id="uploadInvoicesFile" accept=".csv,.json" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;">
             </label>
-            <button id="formatInvoicesBtn" style="background:#0b74de;color:#fff;padding:8px 24px;border:none;border-radius:6px;cursor:pointer;font-weight:600;white-space:nowrap;">
+            <button id="formatInvoicesBtn" style="background:var(--accent);color:#fff;padding:8px 24px;border:none;border-radius:6px;cursor:pointer;font-weight:600;white-space:nowrap;">
               Format Invoices
             </button>
           </div>
@@ -1011,13 +1017,13 @@
         </div>
         
         <!-- Units Upload -->
-        <div style="background:#f8fafc;border:1px solid #e5e7eb;padding:16px;border-radius:8px;margin-bottom:16px;">
+        <div class="panel-soft">
           <h3 style="margin-top:0;margin-bottom:12px;font-size:16px;">Units</h3>
           <div style="display:flex;gap:12px;">
             <label style="flex:1;">
-              <input type="file" id="uploadUnitsFile" accept=".csv,.json" style="width:100%;padding:8px;border:1px solid #e5e7eb;border-radius:6px;">
+              <input type="file" id="uploadUnitsFile" accept=".csv,.json" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;">
             </label>
-            <button id="formatUnitsBtn" style="background:#0b74de;color:#fff;padding:8px 24px;border:none;border-radius:6px;cursor:pointer;font-weight:600;white-space:nowrap;">
+            <button id="formatUnitsBtn" style="background:var(--accent);color:#fff;padding:8px 24px;border:none;border-radius:6px;cursor:pointer;font-weight:600;white-space:nowrap;">
               Format Units
             </button>
           </div>
@@ -1025,13 +1031,13 @@
         </div>
         
         <!-- Leases Upload -->
-        <div style="background:#f8fafc;border:1px solid #e5e7eb;padding:16px;border-radius:8px;margin-bottom:16px;">
+        <div class="panel-soft">
           <h3 style="margin-top:0;margin-bottom:12px;font-size:16px;">Leases</h3>
           <div style="display:flex;gap:12px;">
             <label style="flex:1;">
-              <input type="file" id="uploadLeasesFile" accept=".csv,.json" style="width:100%;padding:8px;border:1px solid #e5e7eb;border-radius:6px;">
+              <input type="file" id="uploadLeasesFile" accept=".csv,.json" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;">
             </label>
-            <button id="formatLeasesBtn" style="background:#0b74de;color:#fff;padding:8px 24px;border:none;border-radius:6px;cursor:pointer;font-weight:600;white-space:nowrap;">
+            <button id="formatLeasesBtn" style="background:var(--accent);color:#fff;padding:8px 24px;border:none;border-radius:6px;cursor:pointer;font-weight:600;white-space:nowrap;">
               Format Leases
             </button>
           </div>
@@ -1039,13 +1045,13 @@
         </div>
         
         <!-- Users Upload -->
-        <div style="background:#f8fafc;border:1px solid #e5e7eb;padding:16px;border-radius:8px;margin-bottom:16px;">
+        <div class="panel-soft">
           <h3 style="margin-top:0;margin-bottom:12px;font-size:16px;">Users</h3>
           <div style="display:flex;gap:12px;">
             <label style="flex:1;">
-              <input type="file" id="uploadUsersFile" accept=".csv,.json" style="width:100%;padding:8px;border:1px solid #e5e7eb;border-radius:6px;">
+              <input type="file" id="uploadUsersFile" accept=".csv,.json" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;">
             </label>
-            <button id="formatUsersBtn" style="background:#0b74de;color:#fff;padding:8px 24px;border:none;border-radius:6px;cursor:pointer;font-weight:600;white-space:nowrap;">
+            <button id="formatUsersBtn" style="background:var(--accent);color:#fff;padding:8px 24px;border:none;border-radius:6px;cursor:pointer;font-weight:600;white-space:nowrap;">
               Format Users
             </button>
           </div>
@@ -1053,20 +1059,20 @@
         </div>
         
         <!-- Developer Configuration Controls -->
-        <div style="margin-top:32px;border-top:2px solid #e5e7eb;padding-top:24px;">
+        <div style="margin-top:32px;border-top:2px solid var(--border);padding-top:24px;">
           <h3 style="margin-bottom:16px;">Configuration Management</h3>
           
           <!-- Upload/Download Controls -->
-          <div style="background:#f8fafc;border:1px solid #e5e7eb;padding:16px;border-radius:8px;margin-bottom:24px;">
+          <div style="background:#f8fafc;border:1px solid var(--border);padding:16px;border-radius:8px;margin-bottom:24px;">
             <div style="font-size:13px;color:#64748b;margin-bottom:12px;">Download the template, fill it with your configuration data, then upload to populate all fields below</div>
             <div style="display:flex;gap:12px;">
               <button id="downloadConfigTemplateBtn" style="background:#10b981;color:#fff;padding:8px 24px;border:none;border-radius:6px;cursor:pointer;font-weight:600;white-space:nowrap;flex-shrink:0;">
                 Download Template
               </button>
               <label style="flex:1;">
-                <input type="file" id="uploadConfigFile" accept=".csv,.json" style="width:100%;padding:8px;border:1px solid #e5e7eb;border-radius:6px;">
+                <input type="file" id="uploadConfigFile" accept=".csv,.json" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;">
               </label>
-              <button id="uploadConfigBtn" style="background:#0b74de;color:#fff;padding:8px 24px;border:none;border-radius:6px;cursor:pointer;font-weight:600;white-space:nowrap;">
+              <button id="uploadConfigBtn" style="background:var(--accent);color:#fff;padding:8px 24px;border:none;border-radius:6px;cursor:pointer;font-weight:600;white-space:nowrap;">
                 Upload
               </button>
             </div>
@@ -1129,7 +1135,7 @@
           </div>
           <ol id="devSpendCategoryList" class="list" style="margin-top:8px"></ol>
 
-          <pre id="devOutput" style="background:#f8fafc;border:1px solid #eef2f7;padding:10px;border-radius:6px;min-height:120px;margin-top:8px"></pre>
+          <pre id="devOutput" style="background:#f8fafc;border:1px solid var(--border-soft);padding:10px;border-radius:6px;min-height:120px;margin-top:8px"></pre>
         </div>
         
       </div>
@@ -1145,7 +1151,7 @@
     <div class="modal-dialog tk-modal" role="document">
       <div class="tk-modal-head">
         <h3 id="tkModalTitle" style="margin:0;">New Task</h3>
-        <div style="display:flex;align-items:center;gap:8px;">
+        <div class="row-center-sm">
           <span id="tkModalNav" class="small-muted" style="font-size:12px;"></span>
           <button type="button" id="tkPrevBtn" class="tk-icon-btn" title="Previous task">‹</button>
           <button type="button" id="tkNextBtn" class="tk-icon-btn" title="Next task">›</button>
@@ -1155,7 +1161,7 @@
       </div>
 
       <label class="tk-field">
-        <span>Title <b style="color:#dc2626">*</b></span>
+        <span>Title <b style="color:var(--danger-strong)">*</b></span>
         <input type="text" id="tkTitle" maxlength="200" placeholder="e.g. Change cost center on WD invoice 12345">
       </label>
 
@@ -1228,14 +1234,14 @@
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
         <h3 style="margin:0;">Invoice Dispute Detail</h3>
         <div style="display:flex;align-items:center;gap:8px;position:relative;">
-          <span id="itDetailNavLabel" style="font-size:12px;color:#6b7280;white-space:nowrap;"></span>
-          <button type="button" id="itDetailPrevBtn" title="Previous" style="background:#f3f4f6;border:1px solid #ddd;color:#374151;width:28px;height:28px;border-radius:6px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;">‹</button>
-          <button type="button" id="itDetailNextBtn" title="Next" style="background:#f3f4f6;border:1px solid #ddd;color:#374151;width:28px;height:28px;border-radius:6px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;">›</button>
+          <span id="itDetailNavLabel" style="font-size:12px;color:var(--muted);white-space:nowrap;"></span>
+          <button type="button" id="itDetailPrevBtn" title="Previous" style="background:#f3f4f6;border:1px solid #ddd;color:var(--text-strong);width:28px;height:28px;border-radius:6px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;">‹</button>
+          <button type="button" id="itDetailNextBtn" title="Next" style="background:#f3f4f6;border:1px solid #ddd;color:var(--text-strong);width:28px;height:28px;border-radius:6px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;">›</button>
           <button type="button" id="itDetailMenuBtn" class="registry-menu-btn" title="Actions" style="padding:4px 8px;border:1px solid #ddd;border-radius:4px;background:#fff;cursor:pointer;font-size:16px;font-weight:bold;color:#000;min-width:36px;">⋯</button>
           <div id="itDetailMenuPanel" style="display:none;position:absolute;right:0;top:32px;background:#fff;border:1px solid #ddd;border-radius:6px;box-shadow:0 4px 8px rgba(0,0,0,0.08);padding:6px;z-index:20;min-width:140px;">
             <button type="button" id="itDetailEditBtn" style="display:block;width:100%;margin-bottom:6px;">Edit</button>
             <button type="button" id="itDetailRefreshBtn" style="display:block;width:100%;margin-bottom:6px;">Refresh Data</button>
-            <button type="button" id="itDetailDeleteBtn" style="display:block;width:100%;color:#dc2626;">Delete</button>
+            <button type="button" id="itDetailDeleteBtn" style="display:block;width:100%;color:var(--danger-strong);">Delete</button>
           </div>
           <button type="button" id="itDetailCloseBtn" title="Close" style="font-size:18px;font-weight:700;">&times;</button>
         </div>
@@ -1246,16 +1252,16 @@
       <div id="itDetailUnitTable" style="margin-bottom:12px;"></div>
 
       <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
-        <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 220px;">
-          <span style="font-weight:600;font-size:13px;">Description of Issue</span>
-          <textarea id="itDetailDescriptionOfIssue" rows="2" style="padding:8px;border:1px solid #e6e9ee;border-radius:6px;font-family:inherit;font-size:13px;resize:vertical;"></textarea>
+        <label class="field-col-wide">
+          <span class="field-label">Description of Issue</span>
+          <textarea id="itDetailDescriptionOfIssue" rows="2" style="padding:8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;resize:vertical;"></textarea>
         </label>
-        <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 220px;">
-          <span style="font-weight:600;font-size:13px;">Request</span>
-          <textarea id="itDetailRequest" rows="2" style="padding:8px;border:1px solid #e6e9ee;border-radius:6px;font-family:inherit;font-size:13px;resize:vertical;"></textarea>
+        <label class="field-col-wide">
+          <span class="field-label">Request</span>
+          <textarea id="itDetailRequest" rows="2" style="padding:8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;resize:vertical;"></textarea>
         </label>
-        <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-          <span style="font-weight:600;font-size:13px;">Status</span>
+        <label class="field-col">
+          <span class="field-label">Status</span>
           <select id="itDetailStatus">
             <option value="">Select</option>
             <option value="Pending">Pending</option>
@@ -1265,20 +1271,20 @@
         </label>
       </div>
 
-      <div style="border-top:1px solid #e6e9ee;padding-top:10px;">
+      <div style="border-top:1px solid var(--border);padding-top:10px;">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
           <h4 style="margin:0;font-size:14px;">Binnacle</h4>
           <button type="button" id="itBinnacleExpandBtn" title="View all entries" style="background:#fff;border:1px solid #ddd;border-radius:4px;width:26px;height:26px;cursor:pointer;font-size:13px;display:flex;align-items:center;justify-content:center;">⤢</button>
         </div>
         <div style="display:flex;gap:8px;margin-bottom:12px;align-items:flex-start;">
-          <textarea id="itDetailLogInput" rows="2" placeholder="Post an update... (links stay clickable)" style="flex:1;padding:8px;border:1px solid #e6e9ee;border-radius:6px;font-family:inherit;font-size:13px;resize:vertical;"></textarea>
+          <textarea id="itDetailLogInput" rows="2" placeholder="Post an update... (links stay clickable)" style="flex:1;padding:8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;resize:vertical;"></textarea>
           <button type="button" id="itDetailLogAddBtn" class="btn-primary">Add Entry</button>
         </div>
         <div id="itDetailLogList"></div>
       </div>
 
-      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid #e6e9ee;">
-        <button type="button" id="itDetailCancelBtn" disabled style="background:#6b7280;color:#fff;opacity:0.5;cursor:not-allowed;">Cancel</button>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid var(--border);">
+        <button type="button" id="itDetailCancelBtn" disabled style="background:var(--muted);color:#fff;opacity:0.5;cursor:not-allowed;">Cancel</button>
         <button type="button" id="itDetailSaveBtn" class="btn-primary" disabled style="opacity:0.5;cursor:not-allowed;">Save</button>
       </div>
     </div>
@@ -1305,20 +1311,20 @@
       <h3>Divide Amounts Evenly</h3>
       <div class="small-muted" style="margin-bottom:12px;">Only the fields you fill in are split evenly across the <strong id="divideUnitCount">0</strong> selected units — a blank or 0 field is left untouched everywhere, so this never erases an amount you already entered.</div>
       <form id="divideAmountsForm" style="display:flex;flex-direction:column;gap:12px;">
-        <label style="display:flex;flex-direction:column;gap:4px;">
-          <span style="font-weight:600;font-size:13px;">Tax</span>
-          <input id="divideTax" type="text" class="money-input" inputmode="decimal" placeholder="0.00" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;">
+        <label class="field-stack">
+          <span class="field-label">Tax</span>
+          <input id="divideTax" type="text" class="money-input" inputmode="decimal" placeholder="0.00" style="padding:8px;border:1px solid var(--border);border-radius:6px;">
         </label>
-        <label style="display:flex;flex-direction:column;gap:4px;">
-          <span style="font-weight:600;font-size:13px;">Amount</span>
-          <input id="divideCharge" type="text" class="money-input" inputmode="decimal" placeholder="0.00" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;">
+        <label class="field-stack">
+          <span class="field-label">Amount</span>
+          <input id="divideCharge" type="text" class="money-input" inputmode="decimal" placeholder="0.00" style="padding:8px;border:1px solid var(--border);border-radius:6px;">
         </label>
-        <div style="border-top:1px solid #e6e9ee;padding-top:10px;">
+        <div style="border-top:1px solid var(--border);padding-top:10px;">
           <div style="font-weight:600;font-size:13px;margin-bottom:6px;">Other Charge <span class="small-muted" style="font-weight:400;">(optional — added as a new named line on every unit, existing charges are kept)</span></div>
           <div style="display:flex;gap:8px;">
-            <select id="divideOtherName" style="flex:1 1 130px;padding:8px;border:1px solid #e6e6e6;border-radius:6px;"><option value="">(select charge type)</option></select>
-            <input id="divideOtherAmount" type="text" class="money-input" inputmode="decimal" placeholder="Amount" style="flex:0 0 90px;padding:8px;border:1px solid #e6e6e6;border-radius:6px;">
-            <input id="divideOtherTax" type="text" class="money-input" inputmode="decimal" placeholder="Tax" style="flex:0 0 80px;padding:8px;border:1px solid #e6e6e6;border-radius:6px;">
+            <select id="divideOtherName" style="flex:1 1 130px;padding:8px;border:1px solid var(--border);border-radius:6px;"><option value="">(select charge type)</option></select>
+            <input id="divideOtherAmount" type="text" class="money-input" inputmode="decimal" placeholder="Amount" style="flex:0 0 90px;padding:8px;border:1px solid var(--border);border-radius:6px;">
+            <input id="divideOtherTax" type="text" class="money-input" inputmode="decimal" placeholder="Tax" style="flex:0 0 80px;padding:8px;border:1px solid var(--border);border-radius:6px;">
           </div>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
@@ -1333,7 +1339,7 @@
     <div class="modal-backdrop"></div>
     <div class="modal-dialog" role="document">
       <h3>Comment</h3>
-      <textarea id="commentModalTextarea" style="width:100%;height:180px;padding:8px;border:1px solid #e6e6e6;border-radius:6px"></textarea>
+      <textarea id="commentModalTextarea" style="width:100%;height:180px;padding:8px;border:1px solid var(--border);border-radius:6px"></textarea>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px">
         <button type="button" id="commentCancelBtn">Cancel</button>
         <button type="button" id="commentSaveBtn" class="btn-primary">Save</button>
@@ -1348,9 +1354,9 @@
     <div class="modal-backdrop"></div>
     <div class="modal-dialog" role="document">
       <h3 id="accrualCommentTitle">Comment</h3>
-      <textarea id="accrualCommentText" rows="4" style="width:100%;padding:8px;border:1px solid #e6e9ee;border-radius:6px;font-size:13px;font-family:inherit;resize:vertical;box-sizing:border-box;" placeholder="Add a note for this month..."></textarea>
+      <textarea id="accrualCommentText" rows="4" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;font-size:13px;font-family:inherit;resize:vertical;box-sizing:border-box;" placeholder="Add a note for this month..."></textarea>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;">
-        <button type="button" id="accrualCommentDeleteBtn" class="small-link" style="color:#dc2626;">Clear</button>
+        <button type="button" id="accrualCommentDeleteBtn" class="small-link" style="color:var(--danger-strong);">Clear</button>
         <div style="display:flex;gap:8px;">
           <button type="button" id="accrualCommentCancelBtn">Cancel</button>
           <button type="button" id="accrualCommentSaveBtn" class="btn-primary">Save</button>
@@ -1378,21 +1384,21 @@
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px;">
         <h3 id="unitChargeHistoryTitle" style="margin:0;">Charge History</h3>
         <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-          <span id="unitChargeHistoryNav" style="font-size:12px;color:#6b7280;white-space:nowrap;"></span>
-          <button id="unitChargeHistoryPrev" type="button" title="Previous unit" style="background:#eef2f7;border:none;color:#374151;width:26px;height:26px;border-radius:6px;cursor:pointer;font-size:13px;">‹</button>
-          <button id="unitChargeHistoryNext" type="button" title="Next unit" style="background:#eef2f7;border:none;color:#374151;width:26px;height:26px;border-radius:6px;cursor:pointer;font-size:13px;">›</button>
+          <span id="unitChargeHistoryNav" style="font-size:12px;color:var(--muted);white-space:nowrap;"></span>
+          <button id="unitChargeHistoryPrev" type="button" title="Previous unit" style="background:var(--border-soft);border:none;color:var(--text-strong);width:26px;height:26px;border-radius:6px;cursor:pointer;font-size:13px;">‹</button>
+          <button id="unitChargeHistoryNext" type="button" title="Next unit" style="background:var(--border-soft);border:none;color:var(--text-strong);width:26px;height:26px;border-radius:6px;cursor:pointer;font-size:13px;">›</button>
         </div>
       </div>
-      <div id="unitChargeHistoryInfo" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px 16px;background:#f9fafb;border:1px solid #e6e9ee;border-radius:8px;padding:10px 12px;margin-bottom:12px;"></div>
+      <div id="unitChargeHistoryInfo" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px 16px;background:#f9fafb;border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:12px;"></div>
 
-      <div id="unitChargeHistoryLegend" style="font-size:11px;color:#6b7280;margin-bottom:10px;"></div>
-      <div style="font-size:12px;font-weight:700;color:#6b7280;text-transform:uppercase;margin-bottom:4px;">Last Invoice Amount <span class="small-muted" style="font-weight:400;text-transform:none;">(click a block to review or use it)</span></div>
+      <div id="unitChargeHistoryLegend" style="font-size:11px;color:var(--muted);margin-bottom:10px;"></div>
+      <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;margin-bottom:4px;">Last Invoice Amount <span class="small-muted" style="font-weight:400;text-transform:none;">(click a block to review or use it)</span></div>
       <div id="unitChargeHistoryAmountChart"></div>
-      <div style="font-size:12px;font-weight:700;color:#6b7280;text-transform:uppercase;margin:18px 0 4px;">Charge Per Day</div>
+      <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;margin:18px 0 4px;">Charge Per Day</div>
       <div id="unitChargeHistoryPerDayChart"></div>
       <div id="unitChargeHistoryNote" style="display:none;margin-top:10px;background:#fef9c3;color:#92400e;border:1px solid #fde68a;border-radius:6px;padding:8px 10px;font-size:12px;"></div>
 
-      <div style="font-size:12px;font-weight:700;color:#6b7280;text-transform:uppercase;margin:16px 0 4px;">Selected Invoice</div>
+      <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;margin:16px 0 4px;">Selected Invoice</div>
       <div id="unitChargeHistoryDetail" class="small-muted" style="font-size:12px;">Click a block above to see that invoice's details before using it to accrue.</div>
 
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:8px;">
@@ -1421,31 +1427,31 @@
       <form id="registryEditForm" style="display:flex;flex-direction:column;gap:12px;margin-top:12px;">
         <input type="hidden" id="editRegistryId" />
 
-        <div style="display:flex;gap:12px;flex-wrap:wrap;">
-          <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-            <span style="font-weight:600;font-size:13px;">WD Number</span>
-            <input id="editRegistryWD" type="text" placeholder="WD Number" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;width:100%;box-sizing:border-box;" />
+        <div class="row-wrap">
+          <label class="field-col">
+            <span class="field-label">WD Number</span>
+            <input id="editRegistryWD" type="text" placeholder="WD Number" style="padding:8px;border:1px solid var(--border);border-radius:6px;width:100%;box-sizing:border-box;" />
           </label>
 
-          <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-            <span style="font-weight:600;font-size:13px;">Doc Number</span>
-            <input id="editRegistryDoc" type="text" placeholder="Doc Number" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;width:100%;box-sizing:border-box;" />
+          <label class="field-col">
+            <span class="field-label">Doc Number</span>
+            <input id="editRegistryDoc" type="text" placeholder="Doc Number" style="padding:8px;border:1px solid var(--border);border-radius:6px;width:100%;box-sizing:border-box;" />
           </label>
 
-          <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-            <span style="font-weight:600;font-size:13px;">Total Amount</span>
-            <input id="editRegistryAmount" type="text" class="money-input" inputmode="decimal" placeholder="Total Amount" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;width:100%;box-sizing:border-box;" />
+          <label class="field-col">
+            <span class="field-label">Total Amount</span>
+            <input id="editRegistryAmount" type="text" class="money-input" inputmode="decimal" placeholder="Total Amount" style="padding:8px;border:1px solid var(--border);border-radius:6px;width:100%;box-sizing:border-box;" />
           </label>
 
-          <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-            <span style="font-weight:600;font-size:13px;">Category</span>
-            <select id="editRegistryCategory" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;width:100%;box-sizing:border-box;">
+          <label class="field-col">
+            <span class="field-label">Category</span>
+            <select id="editRegistryCategory" style="padding:8px;border:1px solid var(--border);border-radius:6px;width:100%;box-sizing:border-box;">
               <option value="">Select Category</option>
             </select>
           </label>
         </div>
 
-        <div class="invoice-picker-row" style="display:flex;gap:12px;flex-wrap:wrap;">
+        <div class="invoice-picker-row row-wrap">
           <div class="invoice-picker-col" style="flex:1 1 220px;">
             <div class="invoice-picker-label-row">
               <div class="invoice-picker-label">Lease(s)</div>
@@ -1481,25 +1487,25 @@
              now — each with its own declared From/To and its own per-unit detail table. -->
         <div id="editRegistryPeriodsReadonly"></div>
 
-        <div style="display:flex;gap:12px;flex-wrap:wrap;">
-          <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-            <span style="font-weight:600;font-size:13px;">Supplier Inv. Date</span>
-            <input id="editRegistrySupplierInvoiceDate" type="date" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;width:100%;box-sizing:border-box;" />
+        <div class="row-wrap">
+          <label class="field-col">
+            <span class="field-label">Supplier Inv. Date</span>
+            <input id="editRegistrySupplierInvoiceDate" type="date" style="padding:8px;border:1px solid var(--border);border-radius:6px;width:100%;box-sizing:border-box;" />
           </label>
 
-          <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-            <span style="font-weight:600;font-size:13px;">Period Start</span>
-            <input id="editRegistryPeriodStart" type="date" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;width:100%;box-sizing:border-box;" />
+          <label class="field-col">
+            <span class="field-label">Period Start</span>
+            <input id="editRegistryPeriodStart" type="date" style="padding:8px;border:1px solid var(--border);border-radius:6px;width:100%;box-sizing:border-box;" />
           </label>
 
-          <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-            <span style="font-weight:600;font-size:13px;">Period End</span>
-            <input id="editRegistryPeriodEnd" type="date" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;width:100%;box-sizing:border-box;" />
+          <label class="field-col">
+            <span class="field-label">Period End</span>
+            <input id="editRegistryPeriodEnd" type="date" style="padding:8px;border:1px solid var(--border);border-radius:6px;width:100%;box-sizing:border-box;" />
           </label>
 
-          <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 160px;">
-            <span style="font-weight:600;font-size:13px;">Submitted Date</span>
-            <input id="editRegistrySubmitted" type="date" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;width:100%;box-sizing:border-box;" />
+          <label class="field-col">
+            <span class="field-label">Submitted Date</span>
+            <input id="editRegistrySubmitted" type="date" style="padding:8px;border:1px solid var(--border);border-radius:6px;width:100%;box-sizing:border-box;" />
           </label>
         </div>
 
@@ -1519,65 +1525,65 @@
       <form id="unitEditForm" style="display:flex;flex-direction:column;gap:12px;">
         <input type="hidden" id="editUnitId" />
         
-        <label style="display:flex;flex-direction:column;gap:4px;">
-          <span style="font-weight:600;font-size:13px;">Lease Number</span>
-          <select id="editUnitLease" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;">
+        <label class="field-stack">
+          <span class="field-label">Lease Number</span>
+          <select id="editUnitLease" style="padding:8px;border:1px solid var(--border);border-radius:6px;">
             <option value="">(select lease)</option>
           </select>
         </label>
 
-        <label style="display:flex;flex-direction:column;gap:4px;">
-          <span style="font-weight:600;font-size:13px;">Cost Center</span>
-          <select id="editUnitCostCenter" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;">
+        <label class="field-stack">
+          <span class="field-label">Cost Center</span>
+          <select id="editUnitCostCenter" style="padding:8px;border:1px solid var(--border);border-radius:6px;">
             <option value="">(select cost center)</option>
           </select>
         </label>
 
-        <label style="display:flex;flex-direction:column;gap:4px;">
-          <span style="font-weight:600;font-size:13px;">Spend Category</span>
-          <select id="editUnitSpendCategory" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;">
+        <label class="field-stack">
+          <span class="field-label">Spend Category</span>
+          <select id="editUnitSpendCategory" style="padding:8px;border:1px solid var(--border);border-radius:6px;">
             <option value="">(select spend category)</option>
           </select>
         </label>
 
-        <label style="display:flex;flex-direction:column;gap:4px;">
-          <span style="font-weight:600;font-size:13px;">AGI Company</span>
-          <input id="editUnitCompany" type="text" readonly style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;background:#f5f5f5;" />
+        <label class="field-stack">
+          <span class="field-label">AGI Company</span>
+          <input id="editUnitCompany" type="text" readonly style="padding:8px;border:1px solid var(--border);border-radius:6px;background:#f5f5f5;" />
         </label>
 
-        <label style="display:flex;flex-direction:column;gap:4px;">
-          <span style="font-weight:600;font-size:13px;">Supplier</span>
-          <input id="editUnitSupplier" type="text" readonly style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;background:#f5f5f5;" />
+        <label class="field-stack">
+          <span class="field-label">Supplier</span>
+          <input id="editUnitSupplier" type="text" readonly style="padding:8px;border:1px solid var(--border);border-radius:6px;background:#f5f5f5;" />
         </label>
         
-        <label style="display:flex;flex-direction:column;gap:4px;">
-          <span style="font-weight:600;font-size:13px;">Arrangement</span>
-          <input id="editUnitArrangement" type="text" readonly style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;background:#f5f5f5;" />
+        <label class="field-stack">
+          <span class="field-label">Arrangement</span>
+          <input id="editUnitArrangement" type="text" readonly style="padding:8px;border:1px solid var(--border);border-radius:6px;background:#f5f5f5;" />
         </label>
         
-        <label style="display:flex;flex-direction:column;gap:4px;">
-          <span style="font-weight:600;font-size:13px;">Invoicing</span>
-          <input id="editUnitInvoicing" type="text" readonly style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;background:#f5f5f5;" />
+        <label class="field-stack">
+          <span class="field-label">Invoicing</span>
+          <input id="editUnitInvoicing" type="text" readonly style="padding:8px;border:1px solid var(--border);border-radius:6px;background:#f5f5f5;" />
         </label>
         
-        <label style="display:flex;flex-direction:column;gap:4px;">
-          <span style="font-weight:600;font-size:13px;">Unit ID</span>
-          <input id="editUnitIdInput" type="text" required style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;" />
+        <label class="field-stack">
+          <span class="field-label">Unit ID</span>
+          <input id="editUnitIdInput" type="text" required style="padding:8px;border:1px solid var(--border);border-radius:6px;" />
         </label>
         
-        <label style="display:flex;flex-direction:column;gap:4px;">
-          <span style="font-weight:600;font-size:13px;">Monthly Payment</span>
-          <input id="editUnitMonthly" type="text" class="money-input" inputmode="decimal" placeholder="0.00" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;" />
+        <label class="field-stack">
+          <span class="field-label">Monthly Payment</span>
+          <input id="editUnitMonthly" type="text" class="money-input" inputmode="decimal" placeholder="0.00" style="padding:8px;border:1px solid var(--border);border-radius:6px;" />
         </label>
         
-        <label style="display:flex;flex-direction:column;gap:4px;">
-          <span style="font-weight:600;font-size:13px;">Description</span>
-          <input id="editUnitDesc" type="text" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;" />
+        <label class="field-stack">
+          <span class="field-label">Description</span>
+          <input id="editUnitDesc" type="text" style="padding:8px;border:1px solid var(--border);border-radius:6px;" />
         </label>
         
-        <label style="display:flex;flex-direction:column;gap:4px;">
-          <span style="font-weight:600;font-size:13px;">Notes</span>
-          <input id="editUnitNotes" type="text" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;" />
+        <label class="field-stack">
+          <span class="field-label">Notes</span>
+          <input id="editUnitNotes" type="text" style="padding:8px;border:1px solid var(--border);border-radius:6px;" />
         </label>
         
         <!-- Status is managed via Disable/Enable button only, not editable here -->
@@ -1595,15 +1601,15 @@
     <div class="modal-backdrop"></div>
     <div class="modal-dialog" style="max-width:600px;width:90%;">
       <div class="modal-content" style="position:relative;overflow:visible;">
-        <button type="button" id="closeUnitCommentsBtn" class="close-btn" style="position:absolute;top:10px;right:10px;background:#dc2626;color:#fff;border:none;font-size:18px;width:30px;height:30px;border-radius:50%;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;font-weight:bold;line-height:1;">&times;</button>
+        <button type="button" id="closeUnitCommentsBtn" class="close-btn" style="position:absolute;top:10px;right:10px;background:var(--danger-strong);color:#fff;border:none;font-size:18px;width:30px;height:30px;border-radius:50%;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;font-weight:bold;line-height:1;">&times;</button>
         <div class="modal-header">
           <h3 id="unitCommentsTitle" style="margin:0;font-size:18px;font-weight:600;">Unit Comments</h3>
         </div>
         <div class="modal-body" style="max-height:400px;overflow-y:auto;">
           <div id="unitCommentsList" style="margin-bottom:16px;"></div>
-          <div style="display:flex;flex-direction:column;gap:8px;border-top:1px solid #e6e6e6;padding-top:16px;">
-            <label style="font-weight:600;font-size:13px;">Add Comment</label>
-            <textarea id="newUnitComment" rows="3" style="padding:8px;border:1px solid #e6e6e6;border-radius:6px;font-size:13px;resize:vertical;" placeholder="Enter your comment..."></textarea>
+          <div style="display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--border);padding-top:16px;">
+            <label class="field-label">Add Comment</label>
+            <textarea id="newUnitComment" rows="3" style="padding:8px;border:1px solid var(--border);border-radius:6px;font-size:13px;resize:vertical;" placeholder="Enter your comment..."></textarea>
             <button type="button" id="addUnitCommentBtn" class="btn-primary" style="align-self:flex-start;">Add Comment</button>
           </div>
         </div>
@@ -1637,7 +1643,7 @@
             <span id="unitDetailStatus" style="font-size:11px;font-weight:600;padding:3px 10px;border-radius:20px;white-space:nowrap;"></span>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-            <span id="unitDetailNav" style="font-size:12px;color:#6b7280;white-space:nowrap;"></span>
+            <span id="unitDetailNav" style="font-size:12px;color:var(--muted);white-space:nowrap;"></span>
             <button id="unitDetailPrev" style="background:#1e2535;border:none;color:#9ca3af;width:28px;height:28px;border-radius:6px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;">‹</button>
             <button id="unitDetailNext" style="background:#1e2535;border:none;color:#9ca3af;width:28px;height:28px;border-radius:6px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;">›</button>
             <button id="closeUnitWdNumbersBtn" style="background:#1e2535;border:none;color:#9ca3af;width:28px;height:28px;border-radius:6px;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center;">&times;</button>
@@ -1650,22 +1656,22 @@
       <!-- Coverage History -->
       <div style="flex:1;overflow-y:auto;padding:16px 20px;">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-          <div style="display:flex;align-items:center;gap:8px;">
+          <div class="row-center-sm">
             <span style="font-size:13px;font-weight:600;color:#9ca3af;">📅 Coverage history</span>
             <span style="font-size:11px;color:#4b5563;">— click a day or month label for invoice details</span>
           </div>
         </div>
         <!-- Legend -->
         <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
-          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#22c55e;border-radius:2px;"></div>Rental charge</div>
-          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#ef4444;border-radius:2px;opacity:0.6;"></div>Overlap</div>
-          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;border:2px solid #eab308;border-radius:2px;"></div>Credit</div>
-          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#dc2626;border-radius:2px;"></div>Disabled</div>
-          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#1e2535;border:1px solid #374151;border-radius:2px;"></div>Pending</div>
-          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;"><div style="width:12px;height:12px;background:#581c87;border:1px solid #a855f7;border-radius:2px;"></div>Manual coverage</div>
-          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;" title="Billed on an invoice that is in Draft (uploaded to Workday, not in line for payment) because of a dispute on other units, and not paid. Not covered: the period goes to Accruals. Unpaid periods of 7 days or less are voided (no accrual)."><div style="width:12px;height:12px;background:#451a03;border:1px dashed #f59e0b;border-radius:2px;"></div>Draft hold (unpaid)</div>
-          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;" title="This unit is one of the disputed units on an invoice that is in Draft and not paid. Amber = Draft and unpaid, pink number = this unit's period is in dispute. Display only: coverage for Accruals is unchanged."><div style="width:12px;height:12px;background:#451a03;border:1px solid #f59e0b;border-radius:2px;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:800;color:#f472b6;">1</div>In dispute (Draft, unpaid)</div>
-          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9ca3af;" title="Pink bold day number: the invoice covering this day is in Invoice Dispute Tracking for this unit."><span style="color:#f472b6;font-weight:800;font-size:12px;">1</span>Invoice in dispute</div>
+          <div class="legend-item"><div style="width:12px;height:12px;background:#22c55e;border-radius:2px;"></div>Rental charge</div>
+          <div class="legend-item"><div style="width:12px;height:12px;background:var(--danger);border-radius:2px;opacity:0.6;"></div>Overlap</div>
+          <div class="legend-item"><div style="width:12px;height:12px;border:2px solid #eab308;border-radius:2px;"></div>Credit</div>
+          <div class="legend-item"><div style="width:12px;height:12px;background:var(--danger-strong);border-radius:2px;"></div>Disabled</div>
+          <div class="legend-item"><div style="width:12px;height:12px;background:#1e2535;border:1px solid var(--text-strong);border-radius:2px;"></div>Pending</div>
+          <div class="legend-item"><div style="width:12px;height:12px;background:#581c87;border:1px solid #a855f7;border-radius:2px;"></div>Manual coverage</div>
+          <div class="legend-item" title="Billed on an invoice that is in Draft (uploaded to Workday, not in line for payment) because of a dispute on other units, and not paid. Not covered: the period goes to Accruals. Unpaid periods of 7 days or less are voided (no accrual)."><div style="width:12px;height:12px;background:#451a03;border:1px dashed #f59e0b;border-radius:2px;"></div>Draft hold (unpaid)</div>
+          <div class="legend-item" title="This unit is one of the disputed units on an invoice that is in Draft and not paid. Amber = Draft and unpaid, pink number = this unit's period is in dispute. Display only: coverage for Accruals is unchanged."><div style="width:12px;height:12px;background:#451a03;border:1px solid #f59e0b;border-radius:2px;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:800;color:#f472b6;">1</div>In dispute (Draft, unpaid)</div>
+          <div class="legend-item" title="Pink bold day number: the invoice covering this day is in Invoice Dispute Tracking for this unit."><span style="color:#f472b6;font-weight:800;font-size:12px;">1</span>Invoice in dispute</div>
         </div>
         <!-- Grid -->
         <div id="unitDetailGrid" style="overflow-x:auto;"></div>
@@ -1685,7 +1691,7 @@
       <div class="modal-content" style="position:relative;">
         <button id="closeVisualLabelsBtn" class="close-btn" 
                 style="position:absolute;top:10px;right:10px;
-                       background:#fff;color:#6b7280;border:1px solid #e5e7eb;
+                       background:#fff;color:var(--muted);border:1px solid var(--border);
                        font-size:18px;width:30px;height:30px;
                        border-radius:50%;cursor:pointer;
                        display:flex;align-items:center;justify-content:center;
@@ -1698,49 +1704,49 @@
         <div class="modal-body" style="padding:16px;">
           <div style="display:grid;grid-template-columns:1fr;gap:12px;">
             <!-- No Invoice / Pending (No highlight) -->
-            <div style="display:flex;align-items:center;gap:12px;">
-              <div style="width:28px;height:28px;border:1px solid #d1d5db;border-radius:4px;display:flex;align-items:center;justify-content:center;background:#ffffff;color:#6b7280;font-weight:600;">1</div>
+            <div class="row-center">
+              <div style="width:28px;height:28px;border:1px solid var(--border-strong);border-radius:4px;display:flex;align-items:center;justify-content:center;background:#ffffff;color:var(--muted);font-weight:600;">1</div>
               <div><strong>No Invoice / Pending</strong> — no highlight</div>
             </div>
             <!-- Rental Charge (Green square) -->
-            <div style="display:flex;align-items:center;gap:12px;">
-              <div style="width:28px;height:28px;border:1px solid #d1d5db;border-radius:4px;display:flex;align-items:center;justify-content:center;background:#dcfce7;color:#111827;font-weight:600;">1</div>
+            <div class="row-center">
+              <div style="width:28px;height:28px;border:1px solid var(--border-strong);border-radius:4px;display:flex;align-items:center;justify-content:center;background:#dcfce7;color:#111827;font-weight:600;">1</div>
               <div><strong>Rental Charge</strong> — green highlight</div>
             </div>
             <!-- Overlap Rental Charge (Light red square + red border) -->
-            <div style="display:flex;align-items:center;gap:12px;">
-              <div style="width:28px;height:28px;border:2px solid #dc2626;border-radius:4px;display:flex;align-items:center;justify-content:center;background:#fee2e2;color:#111827;font-weight:600;">1</div>
+            <div class="row-center">
+              <div style="width:28px;height:28px;border:2px solid var(--danger-strong);border-radius:4px;display:flex;align-items:center;justify-content:center;background:#fee2e2;color:#111827;font-weight:600;">1</div>
               <div><strong>Overlap Rental Charge</strong> — red highlight</div>
             </div>
             <!-- Credit (Yellow frame) -->
-            <div style="display:flex;align-items:center;gap:12px;">
+            <div class="row-center">
               <div style="width:28px;height:28px;border:2px solid #eab308;border-radius:4px;display:flex;align-items:center;justify-content:center;background:#ffffff;color:#eab308;font-weight:700;">1</div>
               <div><strong>Credit</strong> — yellow frame</div>
             </div>
             <!-- Disabled Unit (Red background) -->
-            <div style="display:flex;align-items:center;gap:12px;">
-              <div style="width:28px;height:28px;background:#dc2626;border-radius:4px;display:flex;align-items:center;justify-content:center;">
-                <div style="width:22px;height:22px;border:1px solid #d1d5db;border-radius:4px;display:flex;align-items:center;justify-content:center;background:#ffffff;color:#111827;font-weight:600;">1</div>
+            <div class="row-center">
+              <div style="width:28px;height:28px;background:var(--danger-strong);border-radius:4px;display:flex;align-items:center;justify-content:center;">
+                <div style="width:22px;height:22px;border:1px solid var(--border-strong);border-radius:4px;display:flex;align-items:center;justify-content:center;background:#ffffff;color:#111827;font-weight:600;">1</div>
               </div>
               <div><strong>Disabled Unit</strong> — red background</div>
             </div>
             <!-- Manual Coverage (Purple, Accruals coverage panel only) -->
-            <div style="display:flex;align-items:center;gap:12px;">
+            <div class="row-center">
               <div style="width:28px;height:28px;border:2px solid #a855f7;border-radius:4px;display:flex;align-items:center;justify-content:center;background:#f3e8ff;color:#6b21a8;font-weight:600;">1</div>
               <div><strong>Manual Coverage</strong> — purple highlight; an operator confirmed no invoice is expected for this day (Accruals coverage panel)</div>
             </div>
             <!-- Draft hold (amber, dashed): billed on a Draft dispute invoice, unit not in dispute, unpaid -->
-            <div style="display:flex;align-items:center;gap:12px;">
+            <div class="row-center">
               <div style="width:28px;height:28px;border:1px dashed #f59e0b;border-radius:4px;display:flex;align-items:center;justify-content:center;background:#fef3c7;color:#92400e;font-weight:600;flex-shrink:0;">1</div>
               <div><strong>Draft Hold (unpaid)</strong> — amber, dashed border; the unit is billed on an invoice that's in Draft (uploaded to Workday but not in line for payment) because of a dispute on other units. It is <em>not</em> covered and the period goes to Accruals. Periods of 7 days or less are voided (no accrual). Once the dispute entry is <strong>Paid</strong> (green) or Approved, the period counts as covered again. Paid while in Draft also means a credit memo is required for the disputed amount.</div>
             </div>
             <!-- Invoice under dispute (pink bold day number, layered on any other status) -->
-            <div style="display:flex;align-items:center;gap:12px;">
-              <div style="width:28px;height:28px;border:1px solid #16a34a;border-radius:4px;display:flex;align-items:center;justify-content:center;background:#dcfce7;color:#db2777;font-weight:800;flex-shrink:0;">1</div>
+            <div class="row-center">
+              <div style="width:28px;height:28px;border:1px solid var(--success);border-radius:4px;display:flex;align-items:center;justify-content:center;background:#dcfce7;color:#db2777;font-weight:800;flex-shrink:0;">1</div>
               <div><strong>Invoice in Dispute</strong> — pink, bold day number; the invoice covering this day is tracked in Invoice Dispute Tracking for this unit. It is shown on top of whatever the day's other status is (green, amber, overlap…).</div>
             </div>
             <!-- In dispute on a Draft + unpaid invoice (amber, solid border, pink number) -->
-            <div style="display:flex;align-items:center;gap:12px;">
+            <div class="row-center">
               <div style="width:28px;height:28px;border:1px solid #f59e0b;border-radius:4px;display:flex;align-items:center;justify-content:center;background:#fef3c7;color:#db2777;font-weight:800;flex-shrink:0;">1</div>
               <div><strong>In Dispute — Draft, unpaid</strong> — amber with a solid border and a pink number; this unit is one of the disputed units on an invoice that's in Draft and not paid. Amber shows the invoice is in Draft and unpaid, pink shows this unit's period is the one in dispute. Display only: the disputed unit's coverage for Accruals doesn't change.</div>
             </div>
@@ -1757,7 +1763,7 @@
       <div class="modal-content" style="position:relative;">
         <button id="closeStatusChangeBtn" class="close-btn" 
                 style="position:absolute;top:10px;right:10px;
-                       background:#dc2626;color:#fff;border:none;
+                       background:var(--danger-strong);color:#fff;border:none;
                        font-size:18px;width:30px;height:30px;
                        border-radius:50%;cursor:pointer;z-index:10;
                        display:flex;align-items:center;justify-content:center;
@@ -1770,10 +1776,10 @@
         <div class="modal-body" style="padding:20px;">
           <div style="margin-bottom:16px;">
             <label style="display:block;font-weight:600;font-size:14px;margin-bottom:8px;">Status Change Date</label>
-            <input type="date" id="statusChangeDate" style="width:100%;padding:10px;border:1px solid #e6e6e6;border-radius:6px;font-size:14px;">
+            <input type="date" id="statusChangeDate" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:6px;font-size:14px;">
           </div>
           <div style="display:flex;justify-content:flex-end;gap:8px;">
-            <button type="button" id="statusChangeCancelBtn" style="background:#6b7280;color:#fff;">Cancel</button>
+            <button type="button" id="statusChangeCancelBtn" style="background:var(--muted);color:#fff;">Cancel</button>
             <button type="button" id="statusChangeOkBtn" class="btn-primary">OK</button>
           </div>
         </div>
@@ -1788,7 +1794,7 @@
       <div class="modal-content" style="position:relative;">
         <button id="closeStatusHistoryBtn" class="close-btn" 
                 style="position:absolute;top:10px;right:10px;
-                       background:#dc2626;color:#fff;border:none;
+                       background:var(--danger-strong);color:#fff;border:none;
                        font-size:18px;width:30px;height:30px;
                        border-radius:50%;cursor:pointer;z-index:10;
                        display:flex;align-items:center;justify-content:center;
@@ -1812,7 +1818,7 @@
       <div class="modal-content" style="position:relative;">
         <button id="closeLeaseOverviewInfoBtn" class="close-btn"
                 style="position:absolute;top:10px;right:10px;
-                       background:#fff;color:#6b7280;border:1px solid #e5e7eb;
+                       background:#fff;color:var(--muted);border:1px solid var(--border);
                        font-size:18px;width:30px;height:30px;
                        border-radius:50%;cursor:pointer;
                        display:flex;align-items:center;justify-content:center;
@@ -1828,7 +1834,7 @@
   </div>
 
   <script src="db.js?v=11.99"></script>
-  <script src="app.js?v=12.00"></script>
+  <script src="app.js?v=12.01"></script>
   <script src="pdfImport.js?v=12.02"></script>
   <script src="unitIdCorrection.js?v=11.99"></script>
   <script src="tasks.js?v=11.99"></script>

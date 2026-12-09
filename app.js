@@ -2350,7 +2350,12 @@ function renderUnitBreakdownTable(wrapId, unitIds, amountFieldId, seed, opts){
     [['tax','Tax',110],['other','Other Charges',120],['charge','Amount',110],['rowTotal','Total Charge',110]].forEach(([key,label,w]) => {
       const d = document.createElement('div'); d.textContent = label; d.style.cssText = `flex:0 0 ${getColWidth(wrap, key, w)}px;`; header.appendChild(d);
     });
-    wrap.appendChild(header);
+    // Its own horizontal-scroll box (like the real rows' .unit-breakdown-rows), so the fixed
+    // column widths never widen the page on a narrow window.
+    const headerScroll = document.createElement('div');
+    headerScroll.className = 'table-scroll';
+    headerScroll.appendChild(header);
+    wrap.appendChild(headerScroll);
 
     const emptyRow = document.createElement('div');
     emptyRow.style.cssText = 'display:flex;align-items:center;padding:8px 4px;color:#9ca3af;font-size:12px;font-style:italic;';
@@ -2429,6 +2434,18 @@ function renderUnitBreakdownTable(wrapId, unitIds, amountFieldId, seed, opts){
     }
     header.appendChild(d);
   });
+
+  // When any unit is flagged (see disputeFromDate below), its row carries a trailing
+  // Disabled/Returned cell. The header and every other row get a matching .ub-dispute-col cell
+  // so all rows split the free width the same way — otherwise the flagged rows' extra growing
+  // cell shifts their columns out from under the titles.
+  const anyDisputeFlag = !!(opts && opts.disputeFromDate) && rows.some(({unitRec}) => unitRec && computeUnitReturnDisputeFlag(unitRec, opts.disputeFromDate).flagged);
+  if(anyDisputeFlag){
+    const d = document.createElement('div');
+    d.className = 'ub-dispute-col';
+    d.textContent = 'Disabled / Returned';
+    header.appendChild(d);
+  }
 
   // Header lives inside the same scrollable box as the rows (pinned to the top via
   // position:sticky) instead of as a separate sibling kept in sync via JS — this locks
@@ -2527,11 +2544,17 @@ function renderUnitBreakdownTable(wrapId, unitIds, amountFieldId, seed, opts){
     // switching tabs.
     if(disputeFlag.flagged){
       const returnDateCell = document.createElement('div');
+      returnDateCell.className = 'ub-dispute-col';
       returnDateCell.textContent = disputeFlag.stillDisabled
         ? `Disabled: ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom}`
         : `Disabled: ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom} — Returned: ${formatDate(disputeFlag.returnedDate) || disputeFlag.returnedDate}`;
-      returnDateCell.style.cssText = 'flex:1 1 220px;font-size:11px;color:#b91c1c;font-weight:600;white-space:nowrap;';
+      returnDateCell.title = returnDateCell.textContent;
+      returnDateCell.style.cssText = 'font-size:11px;color:#b91c1c;font-weight:600;';
       row.appendChild(returnDateCell);
+    } else if(anyDisputeFlag){
+      const spacer = document.createElement('div');
+      spacer.className = 'ub-dispute-col';
+      row.appendChild(spacer);
     }
     rowsContainer.appendChild(row);
 
@@ -4330,7 +4353,9 @@ function renderUnits(){
       searchContainer.appendChild(searchLabel);
       searchContainer.appendChild(searchInput);
       searchContainer.appendChild(searchBtn);
-      table.parentNode.insertBefore(searchContainer, table);
+      // Above the table's horizontal-scroll box (if any), so the search bar doesn't scroll with it.
+      const searchAnchor = table.closest('.table-scroll') || table;
+      searchAnchor.parentNode.insertBefore(searchContainer, searchAnchor);
     }
   }
   
@@ -4812,7 +4837,7 @@ function renderLeases(){
   const thead = table.querySelector('thead');
   
   // Create search box if it doesn't exist
-  let searchContainer = table.parentElement.querySelector('.lease-search-container');
+  let searchContainer = (table.closest('.table-scroll') || table).parentElement.querySelector('.lease-search-container');
   if(!searchContainer){
     searchContainer = document.createElement('div');
     searchContainer.className = 'lease-search-container';
@@ -4857,8 +4882,10 @@ function renderLeases(){
     searchContainer.appendChild(searchInput);
     searchContainer.appendChild(searchBtn);
     searchContainer.appendChild(clearBtn);
-    
-    table.parentElement.insertBefore(searchContainer, table);
+
+    // Above the table's horizontal-scroll box (if any), so the search bar doesn't scroll with it.
+    const searchAnchor = table.closest('.table-scroll') || table;
+    searchAnchor.parentElement.insertBefore(searchContainer, searchAnchor);
   }
   
   // Add sort handlers to table headers
