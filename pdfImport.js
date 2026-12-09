@@ -1,5 +1,6 @@
 // --- Import Invoice (PDF) tab ---------------------------------------------------------
-// Parses two known supplier invoice layouts and turns each into the same per-unit
+// General Invoice Reader: parses each supported supplier's invoice layout (TCR Americas and
+// Toyota below; Fortbrand Services further down, see parseFortbrandRows) into the same per-unit
 // Tax/Other Charges/Amount structure the Invoice Registration form already expects:
 //   - TCR Americas' quarterly usage-detail invoice (always the same fixed layout: per-unit
 //     rows of barcode/fleet code/model/dates/Labour|Parts|Usage amounts, repeated once per
@@ -70,15 +71,19 @@
 
   function escapeRegExp(s){ return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
-  // Picks which of the two known parsers to run, straight from the PDF's own text — the
-  // operator never has to declare the format up front.
+  // Picks which supplier's parser to run, straight from the PDF's own text — the operator never
+  // has to declare the format up front. Every supplier prints its company name (and web domain)
+  // on the invoice, so that is what identifies it; a PDF naming none of them is 'unknown'.
   function detectInvoiceType(rows){
     const joined = rows.join(' ');
     if(/Toyota Industries Commercial Finance/i.test(joined) || /Toyotacf\.com/i.test(joined)) return 'toyota';
     if(/Fortbrand Services/i.test(joined) || /fortbrand\.com/i.test(joined)) return 'fortbrand';
-    if(rows.some(r => /Document Detail/i.test(r))) return 'tcr';
+    if(/TCR\s+Americas/i.test(joined) || /tcr-group\.com/i.test(joined)) return 'tcr';
     return 'unknown';
   }
+
+  // Suppliers the General Invoice Reader can read (keep in step with the chips in index.html).
+  const READER_SUPPLIERS = { tcr: 'TCR Americas, LLC', toyota: 'Toyota Industries Commercial Finance', fortbrand: 'Fortbrand Services, LLC' };
 
   function monthKeyFromMDY(mdy){
     const m = mdy.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
@@ -1286,15 +1291,28 @@
   function sendToRegistration(){
     if(!_reviewData) return;
     const sent = _reviewData.type === 'toyota' ? sendToRegistrationToyota() : sendToRegistrationTcr();
-    // The form now holds the invoice — clear the processor for the next PDF.
+    // The form now holds the invoice — clear the reader for the next PDF.
     if(sent) clearImport();
   }
 
+  // Shows which supplier the PDF was read as, above its review (empty type hides it).
+  function setDetectedSupplier(type){
+    const el = qs('#pdfImportDetected');
+    if(!el) return;
+    const name = READER_SUPPLIERS[type];
+    el.style.display = name ? '' : 'none';
+    el.innerHTML = name ? 'Detected supplier: <strong>' + name + '</strong>' : '';
+  }
+
+  // General Invoice Reader: reads the PDF once, detects its supplier and hands the rows to that
+  // supplier's own parser and review. A previous review of any supplier is cleared first.
   async function handleFile(file){
     const statusEl = qs('#pdfImportStatus');
     const reviewWrap = qs('#pdfImportReview');
     if(reviewWrap) reviewWrap.style.display = 'none';
     _reviewData = null;
+    resetFortbrandReview();
+    setDetectedSupplier('');
     if(statusEl) statusEl.textContent = 'Loading PDF reader…';
     try{
       const lib = await loadPdfJs();
@@ -1304,8 +1322,13 @@
       const rows = await extractRows(pdf);
       const invoiceType = detectInvoiceType(rows);
 
+      if(invoiceType === 'unknown'){
+        if(statusEl) statusEl.textContent = `"${file.name}" isn't from a supplier this reader can read (${Object.values(READER_SUPPLIERS).join(', ')}). Nothing was imported.`;
+        return;
+      }
+      setDetectedSupplier(invoiceType);
       if(invoiceType === 'fortbrand'){
-        if(statusEl) statusEl.textContent = 'This is a Fortbrand invoice — drop it in the Fortbrand Services processor below. Nothing was imported here.';
+        loadFortbrandRows(rows, statusEl);
         return;
       }
       if(invoiceType === 'toyota'){
@@ -1339,6 +1362,8 @@
 
   function clearImport(){
     _reviewData = null;
+    resetFortbrandReview();
+    setDetectedSupplier('');
     const fileInput = qs('#pdfImportFile'); if(fileInput) fileInput.value = '';
     setDropFileName('');
     const statusEl = qs('#pdfImportStatus'); if(statusEl) statusEl.textContent = '';
@@ -1495,40 +1520,25 @@
     wrap.style.display = 'block';
   }
 
-  async function handleFortbrandFile(file){
-    const statusEl = qs('#fbImportStatus');
-    const reviewWrap = qs('#fbImportReview');
-    if(reviewWrap) reviewWrap.style.display = 'none';
-    _fbReview = null;
-    if(statusEl) statusEl.textContent = 'Loading PDF reader…';
-    try{
-      const lib = await loadPdfJs();
-      if(statusEl) statusEl.textContent = 'Reading PDF…';
-      const pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
-      const rows = await extractRows(pdf);
-      if(detectInvoiceType(rows) !== 'fortbrand'){
-        if(statusEl) statusEl.textContent = `"${file.name}" isn't a Fortbrand Services invoice — use the processor for its supplier.`;
-        return;
-      }
-      const parsed = parseFortbrandRows(rows);
-      const built = buildFortbrand(parsed);
-      if(!built.unitLineCount){
-        if(statusEl) statusEl.textContent = 'This is a Fortbrand PDF, but no unit lines (with a "Unit No.") could be read — this layout isn\'t supported yet.';
-        return;
-      }
-      _fbReview = { header: parsed.header, built };
-      const extraCount = built.extras.length - built.zeroLines.length;
-      if(statusEl) statusEl.textContent = `Parsed ${built.unitLineCount} unit line(s) and ${extraCount} extra charge line(s) across ${built.periods.length} period(s) — ${built.matchedUnitIds.length} unit(s) matched` + (built.unmatchedUnitIds.length ? `, ${built.unmatchedUnitIds.length} not in Unit Control.` : '.');
-      renderFortbrandReview();
-    }catch(err){
-      if(statusEl) statusEl.textContent = 'Failed to parse PDF: ' + (err && err.message ? err.message : String(err));
+  // Fortbrand branch of the General Invoice Reader (handleFile): the rows are already known to be
+  // a Fortbrand invoice. Parse errors are reported by handleFile's catch.
+  function loadFortbrandRows(rows, statusEl){
+    const parsed = parseFortbrandRows(rows);
+    const built = buildFortbrand(parsed);
+    if(!built.unitLineCount){
+      if(statusEl) statusEl.textContent = 'This is a Fortbrand PDF, but no unit lines (with a "Unit No.") could be read — this layout isn\'t supported yet.';
+      return;
     }
+    _fbReview = { header: parsed.header, built };
+    const extraCount = built.extras.length - built.zeroLines.length;
+    if(statusEl) statusEl.textContent = `Parsed ${built.unitLineCount} unit line(s) and ${extraCount} extra charge line(s) across ${built.periods.length} period(s) — ${built.matchedUnitIds.length} unit(s) matched` + (built.unmatchedUnitIds.length ? `, ${built.unmatchedUnitIds.length} not in Unit Control.` : '.');
+    renderFortbrandReview();
   }
 
-  function clearFortbrandImport(){
+  // Drops the Fortbrand review (state and its rendered tables); the reader's drop zone and
+  // status line are cleared by clearImport.
+  function resetFortbrandReview(){
     _fbReview = null;
-    const fileInput = qs('#fbImportFile'); if(fileInput) fileInput.value = '';
-    ['#fbImportDropFileName','#fbImportStatus'].forEach(sel => { const el = qs(sel); if(el) el.textContent = ''; });
     ['#fbImportHeaderInfo','#fbImportWarnings','#fbImportTableWrap'].forEach(sel => { const el = qs(sel); if(el) el.innerHTML = ''; });
     const reviewWrap = qs('#fbImportReview'); if(reviewWrap) reviewWrap.style.display = 'none';
   }
@@ -1622,14 +1632,9 @@
     return true;
   }
 
-  wirePdfDropZone('#fbImportDropZone', '#fbImportFile', '#fbImportStatus', file => {
-    const fn = qs('#fbImportDropFileName'); if(fn) fn.textContent = file.name;
-    handleFortbrandFile(file);
-  });
-  const fbClearBtn = qs('#fbImportClearBtn'); if(fbClearBtn) fbClearBtn.addEventListener('click', clearFortbrandImport);
   const fbSendBtn = qs('#fbImportSendBtn'); if(fbSendBtn) fbSendBtn.addEventListener('click', () => {
-    // The form now holds the invoice — clear the processor for the next PDF.
-    if(sendToRegistrationFortbrand()) clearFortbrandImport();
+    // The form now holds the invoice — clear the reader for the next PDF.
+    if(sendToRegistrationFortbrand()) clearImport();
   });
 
   // Reads an invoice PDF from one of the accepted suppliers (keys of SUPPLIER_LABELS) into the
@@ -1885,7 +1890,7 @@
       }
     }
     if(built.periods.length === 0) blockers.push('None of the units billed in the PDF exist in the system, so there\'s nothing to update.');
-    if(parseIssues.length) warnings.push(`${parseIssues.length} line item(s) in the PDF couldn't be read confidently and aren't included. Use the Import Invoice processor to see them.`);
+    if(parseIssues.length) warnings.push(`${parseIssues.length} line item(s) in the PDF couldn't be read confidently and aren't included. Use the General Invoice Reader to see them.`);
     if(built.unmatchedUnitIds.length) warnings.push(`${built.unmatchedUnitIds.length} unit(s) in the PDF don't exist in the system and are skipped: ${built.unmatchedUnitIds.join(', ')}`);
 
     const regLeases = (Array.isArray(registry.leases) && registry.leases.length ? registry.leases : (registry.lease || '').split(',')).map(normKey).filter(Boolean);

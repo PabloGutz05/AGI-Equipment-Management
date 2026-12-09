@@ -279,10 +279,21 @@
            final review/edit before actually posting it. -->
       <div id="pdfImport" class="tab-panel">
         <h2>Import Invoice (PDF)</h2>
-        <p class="small-muted">Each supplier's invoice PDF has its own fixed layout, so each gets its own processor below. Upload a matching PDF, review the parsed amounts, then send it to Invoice Registration to finish and post it.</p>
+        <p class="small-muted">Drop any supported supplier's invoice PDF below, review the parsed amounts, then send it to Invoice Registration to finish and post it.</p>
+        <!-- General Invoice Reader: one drop zone for every supported supplier. The supplier is
+             detected from the PDF's own text (detectInvoiceType in pdfImport.js); each supplier keeps
+             its own parser, review and Send to Registration (TCR/Toyota in #pdfImportReview,
+             Fortbrand in #fbImportReview). Adding a supplier = a detection rule, its parser/review,
+             and a chip in the "Suppliers it can read" list below. -->
         <div class="invoice-registration-block">
-          <h3 class="invoice-registration-block-title">TCR Americas, LLC — ATS PDF Reader Processor</h3>
-          <p class="small-muted" style="margin-top:-6px;">Quarterly usage-detail invoices only (per-unit Labour/Parts/Usage rows, repeated per billed month).</p>
+          <h3 class="invoice-registration-block-title">General Invoice Reader</h3>
+          <div style="margin-top:-4px;margin-bottom:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <span class="small-muted">Suppliers it can read:</span>
+            <span style="background:#e0f2fe;color:#075985;border:1px solid #7dd3fc;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600;">TCR Americas</span>
+            <span style="background:#e0f2fe;color:#075985;border:1px solid #7dd3fc;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600;">Toyota Industries Commercial Finance</span>
+            <span style="background:#e0f2fe;color:#075985;border:1px solid #7dd3fc;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600;">Fortbrand Services</span>
+          </div>
+          <p class="small-muted" style="margin-top:0;">The supplier is detected from the PDF itself; any other PDF is rejected without importing anything. TCR Americas: quarterly usage-detail invoices (per-unit Labour/Parts/Usage rows, repeated per billed month). Toyota: one block per lease contract with its charges. Fortbrand: lease GSE invoices (RPM Posted Invoice RI…): each unit's rent and tax, the extra charges listed under it (Freight, Refurb…) as named Other Charges, and charges tied to no unit as General Charges.</p>
           <div id="pdfImportDropZone" role="button" tabindex="0" style="border:2px dashed #cbd5e1;border-radius:8px;padding:22px 16px;text-align:center;background:#f8fafc;color:#475569;font-size:13px;cursor:pointer;margin-bottom:10px;transition:background .15s,border-color .15s;">
             <strong>Drop the invoice PDF here</strong> or click to browse
             <div id="pdfImportDropFileName" class="small-muted" style="margin-top:4px;"></div>
@@ -291,6 +302,15 @@
             <input type="file" id="pdfImportFile" accept="application/pdf" style="display:none;">
             <button type="button" id="pdfImportClearBtn">Clear</button>
             <span id="pdfImportStatus" class="small-muted"></span>
+          </div>
+          <div id="pdfImportDetected" style="display:none;margin-top:10px;font-size:13px;"></div>
+          <div id="fbImportReview" style="margin-top:16px;display:none;">
+            <div id="fbImportHeaderInfo" style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px;font-size:13px;"></div>
+            <div id="fbImportWarnings" style="margin-bottom:12px;"></div>
+            <div id="fbImportTableWrap" style="overflow-x:auto;"></div>
+            <div style="margin-top:14px;">
+              <button type="button" id="fbImportSendBtn" class="btn-primary">Send to Registration</button>
+            </div>
           </div>
           <div id="pdfImportReview" style="margin-top:16px;display:none;">
             <div id="pdfImportIssuesWrap" style="margin-bottom:14px;"></div>
@@ -304,7 +324,7 @@
         </div>
 
         <!-- Update an already-registered TCR invoice in place from its PDF: look the registry up
-             by its WD (SINV) number, re-read the PDF with the same parser as above, and replace
+             by its WD (SINV) number, re-read the PDF with the same TCR parser as the reader above, and replace
              only the per-unit Charge/Tax/Other amounts (and the total) on that registry. -->
         <!-- Developer-only (shown by applyRoleRestrictions for Developer/Master sessions). -->
         <div class="invoice-registration-block dev-only-tool" style="display:none;">
@@ -331,31 +351,6 @@
             <div style="margin-top:14px;display:flex;gap:8px;">
               <button type="button" id="tcrUpdateSaveBtn" class="btn-primary" disabled>Save Changes</button>
               <button type="button" id="tcrUpdateCancelBtn">Cancel</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Fortbrand Services lease GSE invoices ("RPM Posted Invoice RI…"): same flow as the TCR
-             reader above — drop the PDF, review the parsed per-unit amounts, Send to Registration.
-             See parseFortbrandRows / buildFortbrand / sendToRegistrationFortbrand in pdfImport.js. -->
-        <div class="invoice-registration-block">
-          <h3 class="invoice-registration-block-title">Fortbrand Services, LLC — ATS PDF Reader Processor</h3>
-          <p class="small-muted" style="margin-top:-6px;">Lease GSE invoices (RPM Posted Invoice RI…): each unit's rent and its own tax, the extra charges listed under it (Freight, Refurb…) as named Other Charges with their own tax, and charges not tied to a unit as General Charges. Each billed date range becomes a period.</p>
-          <div id="fbImportDropZone" role="button" tabindex="0" style="border:2px dashed #cbd5e1;border-radius:8px;padding:22px 16px;text-align:center;background:#f8fafc;color:#475569;font-size:13px;cursor:pointer;margin-bottom:10px;transition:background .15s,border-color .15s;">
-            <strong>Drop the Fortbrand invoice PDF here</strong> or click to browse
-            <div id="fbImportDropFileName" class="small-muted" style="margin-top:4px;"></div>
-          </div>
-          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-            <input type="file" id="fbImportFile" accept="application/pdf" style="display:none;">
-            <button type="button" id="fbImportClearBtn">Clear</button>
-            <span id="fbImportStatus" class="small-muted"></span>
-          </div>
-          <div id="fbImportReview" style="margin-top:16px;display:none;">
-            <div id="fbImportHeaderInfo" style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px;font-size:13px;"></div>
-            <div id="fbImportWarnings" style="margin-bottom:12px;"></div>
-            <div id="fbImportTableWrap" style="overflow-x:auto;"></div>
-            <div style="margin-top:14px;">
-              <button type="button" id="fbImportSendBtn" class="btn-primary">Send to Registration</button>
             </div>
           </div>
         </div>
@@ -1834,7 +1829,7 @@
 
   <script src="db.js?v=11.99"></script>
   <script src="app.js?v=11.99"></script>
-  <script src="pdfImport.js?v=12.01"></script>
+  <script src="pdfImport.js?v=12.02"></script>
   <script src="unitIdCorrection.js?v=11.99"></script>
   <script src="tasks.js?v=11.99"></script>
 </body>
