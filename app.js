@@ -2458,7 +2458,7 @@ function renderUnitBreakdownTable(wrapId, unitIds, amountFieldId, seed, opts){
     if(disputeFlag.flagged){
       row.style.background = '#fee2e2';
       row.title = disputeFlag.stillDisabled
-        ? `Possible dispute — still Disabled (not yet returned) since ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom}`
+        ? `Possible dispute — Disabled since ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom}`
         : `Possible dispute — Disabled ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom} → Returned ${formatDate(disputeFlag.returnedDate) || disputeFlag.returnedDate}, on/after this invoice's From Date`;
     }
 
@@ -2528,7 +2528,7 @@ function renderUnitBreakdownTable(wrapId, unitIds, amountFieldId, seed, opts){
     if(disputeFlag.flagged){
       const returnDateCell = document.createElement('div');
       returnDateCell.textContent = disputeFlag.stillDisabled
-        ? `Disabled: ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom} (not yet returned)`
+        ? `Disabled: ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom}`
         : `Disabled: ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom} — Returned: ${formatDate(disputeFlag.returnedDate) || disputeFlag.returnedDate}`;
       returnDateCell.style.cssText = 'flex:1 1 220px;font-size:11px;color:#b91c1c;font-weight:600;white-space:nowrap;';
       row.appendChild(returnDateCell);
@@ -16803,7 +16803,7 @@ function renderInvoiceTrackingUnitBreakdown(){
     if(disputeFlag.flagged){
       row.style.background = '#fee2e2';
       const returnText = disputeFlag.stillDisabled
-        ? `still Disabled (not yet returned) since ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom}`
+        ? `Disabled since ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom}`
         : `Disabled ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom} → Returned ${formatDate(disputeFlag.returnedDate) || disputeFlag.returnedDate}`;
       const { totalDays, disabledDays } = computeDisabledDaysInPeriod(unitRec, slice.from, slice.to);
       if(totalDays > 0){
@@ -16876,7 +16876,7 @@ function renderInvoiceTrackingUnitBreakdown(){
     if(disputeFlag.flagged){
       const disabledDateCell = document.createElement('div');
       disabledDateCell.textContent = disputeFlag.stillDisabled
-        ? `Disabled: ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom} (not yet returned)`
+        ? `Disabled: ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom}`
         : `Disabled: ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom} — Returned: ${formatDate(disputeFlag.returnedDate) || disputeFlag.returnedDate}`;
       disabledDateCell.style.cssText = 'flex:1 1 220px;font-size:11px;color:#b91c1c;font-weight:600;white-space:nowrap;';
       row.appendChild(disabledDateCell);
@@ -18238,7 +18238,7 @@ function renderInvoiceTrackingDetailModal(record){
         const bgStyle = disputeFlag.flagged ? 'background:#fee2e2;' : '';
         const returnText = disputeFlag.flagged
           ? (disputeFlag.stillDisabled
-              ? `Disabled: ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom} (not yet returned)`
+              ? `Disabled: ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom}`
               : `Disabled: ${formatDate(disputeFlag.disabledFrom) || disputeFlag.disabledFrom} — Returned: ${formatDate(disputeFlag.returnedDate) || disputeFlag.returnedDate}`)
           : '';
         const returnNote = returnText ? `<div style="font-size:10px;font-weight:600;color:#b91c1c;white-space:nowrap;">${escapeHtml(returnText)}</div>` : '';
