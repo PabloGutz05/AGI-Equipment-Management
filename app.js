@@ -573,6 +573,141 @@ function updateUserRoleOptionsVisibility(){
 // --- Forms ---
 function qs(sel){return document.querySelector(sel)}
 
+// ---- Picker ordering: every lookup list in a dropdown or picker is shown low to high in
+// natural order ("CO2" before "CO10", case-insensitive), never in creation order — so a newly
+// added lease sits next to its similar lease numbers instead of at the bottom of the list.
+function naturalCompare(a, b){
+  return String(a == null ? '' : a).localeCompare(String(b == null ? '' : b), undefined, { numeric: true, sensitivity: 'base' });
+}
+function sortedNatural(list, key){
+  const k = key || (x => x);
+  return (list || []).slice().sort((a, b) => naturalCompare(k(a), k(b)));
+}
+function sortedLeases(list){
+  return sortedNatural(list || state.leases, l => l.leaseNumber || l.id || '');
+}
+
+// ---- Searchable dropdowns: any plain <select> with a long list opens a small popup with a
+// search box in place of the browser's own list. The <select> itself stays the source of
+// truth — picking an option sets its value and fires the usual change event — so every
+// existing handler keeps working. Short fixed lists (and selects marked data-no-search, such
+// as months and days) keep the browser's own list.
+const SELECT_SEARCH_MIN_OPTIONS = 6;
+let _selectSearchPop = null;
+function selectWantsSearch(sel){
+  if(!sel || sel.tagName !== 'SELECT' || sel.multiple || sel.disabled || sel.size > 1) return false;
+  if(sel.hasAttribute('data-no-search') || sel.closest('[data-no-search]')) return false;
+  let n = 0;
+  for(const o of sel.options){ if(o.value !== '' && !o.hidden) n++; }
+  return n >= SELECT_SEARCH_MIN_OPTIONS;
+}
+function closeSelectSearch(){
+  if(!_selectSearchPop) return;
+  _selectSearchPop.remove();
+  _selectSearchPop = null;
+}
+function openSelectSearch(sel){
+  closeSelectSearch();
+  const pop = document.createElement('div'); pop.className = 'select-search-pop';
+  const input = document.createElement('input'); input.type = 'text'; input.className = 'select-search-input'; input.placeholder = 'Search...'; input.autocomplete = 'off';
+  const list = document.createElement('div'); list.className = 'select-search-list';
+  pop.appendChild(input); pop.appendChild(list);
+  pop._select = sel;
+  let shown = [], active = -1;
+
+  const choose = (opt) => {
+    if(!opt || opt.disabled) return;
+    closeSelectSearch();
+    if(sel.value !== opt.value){
+      sel.value = opt.value;
+      sel.dispatchEvent(new Event('input', { bubbles: true }));
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    sel.focus();
+  };
+  const setActive = (i) => {
+    const items = list.querySelectorAll('.select-search-item');
+    if(!items.length){ active = -1; return; }
+    active = Math.max(0, Math.min(i, items.length - 1));
+    items.forEach((el, j) => el.classList.toggle('is-active', j === active));
+    items[active].scrollIntoView({ block: 'nearest' });
+  };
+  const render = () => {
+    const term = input.value.trim().toLowerCase();
+    list.innerHTML = ''; shown = [];
+    for(const o of sel.options){
+      if(o.hidden) continue;
+      // The empty placeholder ("(select …)") stays reachable to clear the field, but only
+      // while nothing is typed.
+      if(term && (o.value === '' || o.textContent.toLowerCase().indexOf(term) === -1)) continue;
+      shown.push(o);
+    }
+    if(!shown.length){
+      const none = document.createElement('div'); none.className = 'select-search-empty'; none.textContent = 'No matches';
+      list.appendChild(none); active = -1; return;
+    }
+    let selIdx = -1;
+    shown.forEach((o, i) => {
+      const item = document.createElement('div');
+      item.className = 'select-search-item' + (o.value === '' ? ' is-placeholder' : '') + (o.disabled ? ' is-disabled' : '') + (o.value === sel.value ? ' is-selected' : '');
+      item.textContent = o.textContent;
+      item.title = o.textContent;
+      if(o.value === sel.value) selIdx = i;
+      item.addEventListener('mousedown', e => { e.preventDefault(); choose(o); });
+      item.addEventListener('mousemove', () => { if(active !== i) setActive(i); });
+      list.appendChild(item);
+    });
+    setActive(term ? 0 : (selIdx >= 0 ? selIdx : 0));
+  };
+  input.addEventListener('input', render);
+  input.addEventListener('keydown', e => {
+    if(e.key === 'ArrowDown'){ e.preventDefault(); setActive(active + 1); }
+    else if(e.key === 'ArrowUp'){ e.preventDefault(); setActive(active - 1); }
+    else if(e.key === 'Enter'){ e.preventDefault(); e.stopPropagation(); if(active >= 0) choose(shown[active]); }
+    else if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); closeSelectSearch(); sel.focus(); }
+    else if(e.key === 'Tab'){ closeSelectSearch(); }
+  });
+
+  document.body.appendChild(pop);
+  _selectSearchPop = pop;
+  render();
+
+  // Open below the field, or above it when there is more room there; never off-screen.
+  const r = sel.getBoundingClientRect();
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const width = Math.min(Math.max(r.width, 240), vw - 16);
+  const below = vh - r.bottom - 8, above = r.top - 8;
+  const openUp = below < 220 && above > below;
+  const room = Math.max(140, openUp ? above : below);
+  list.style.maxHeight = Math.min(300, room - 48) + 'px';
+  pop.style.width = width + 'px';
+  pop.style.left = Math.max(8, Math.min(r.left, vw - width - 8)) + 'px';
+  if(openUp) pop.style.bottom = (vh - r.top + 2) + 'px';
+  else pop.style.top = (r.bottom + 2) + 'px';
+  input.focus();
+}
+document.addEventListener('mousedown', e => {
+  const t = e.target;
+  if(_selectSearchPop && _selectSearchPop.contains(t)) return;
+  const reopenSame = _selectSearchPop && _selectSearchPop._select === t;
+  closeSelectSearch();
+  if(e.button !== 0 || !selectWantsSearch(t)) return;
+  e.preventDefault();               // keeps the browser's own list closed
+  if(reopenSame) { t.focus(); return; } // a second click on the field just closes the popup
+  t.focus();
+  openSelectSearch(t);
+}, true);
+// Keyboard users: Alt+Down / F4 (the usual "open list" keys) open the searchable popup too.
+document.addEventListener('keydown', e => {
+  const t = e.target;
+  if(!selectWantsSearch(t)) return;
+  if((e.altKey && e.key === 'ArrowDown') || e.key === 'F4'){ e.preventDefault(); openSelectSearch(t); }
+}, true);
+window.addEventListener('resize', closeSelectSearch);
+document.addEventListener('scroll', e => {
+  if(_selectSearchPop && !_selectSearchPop.contains(e.target)) closeSelectSearch();
+}, true);
+
 qs('#invoiceForm').addEventListener('submit', e=>{
   e.preventDefault();
   const form = e.target;
@@ -1860,7 +1995,7 @@ function syncInvoiceLeaseOptions(selectedValues){
   const panel = qs('#invoiceLeasePanel');
   if(!panel) return;
 
-  const leases = (state.leases || []).filter(l => {
+  const leases = sortedLeases().filter(l => {
     const status = (l.status || 'Enabled').toString().toLowerCase();
     return status !== 'disabled';
   });
@@ -2008,8 +2143,8 @@ function syncInvoiceUnitOptions(leaseVal, selectedValues){
   const sortedList = list.slice().sort((a, b) => {
     const aDisabled = (a.status || '').toLowerCase() === 'disabled';
     const bDisabled = (b.status || '').toLowerCase() === 'disabled';
-    if(aDisabled === bDisabled) return 0;
-    return aDisabled ? 1 : -1;
+    if(aDisabled !== bDisabled) return aDisabled ? 1 : -1;
+    return naturalCompare(a.unitId || a.id || '', b.unitId || b.id || '');
   });
 
   sortedList.forEach(u => {
@@ -2173,7 +2308,7 @@ const UNIT_BREAKDOWN_COLUMNS = [
 // subcharge was named), it's kept as an extra option instead of being silently dropped.
 function populateOtherChargeSelect(selectEl, currentValue){
   selectEl.innerHTML = '<option value="">(select charge type)</option>';
-  (state.meta.devOtherCharges || []).forEach(v => {
+  sortedNatural(state.meta.devOtherCharges).forEach(v => {
     const opt = document.createElement('option'); opt.value = v; opt.textContent = v; selectEl.appendChild(opt);
   });
   if(currentValue && (state.meta.devOtherCharges || []).indexOf(currentValue) === -1){
@@ -4682,7 +4817,7 @@ function syncUnitLeaseOptions(){
   // Render options
   const renderOptions = (filterText = '') => {
     optionsContainer.innerHTML = '';
-    const filtered = state.leases.filter(l => {
+    const filtered = sortedLeases().filter(l => {
       const leaseNum = (l.leaseNumber || l.id || '').toLowerCase();
       return leaseNum.includes(filterText.toLowerCase());
     });
@@ -4758,7 +4893,7 @@ function syncUnitLeaseOptions(){
           const container = dropdown.querySelector('div');
           if(container){
             container.innerHTML = '';
-            state.leases.forEach(l => {
+            sortedLeases().forEach(l => {
               const opt = document.createElement('div');
               opt.textContent = l.leaseNumber || l.id;
               opt.style.cssText = 'padding:8px 12px;cursor:pointer;font-size:14px;';
@@ -5998,7 +6133,7 @@ function syncUnitCostCenterOptions(){
     if(!el) return;
     const cur = el.value;
     el.innerHTML = '<option value="">(Cost Center)</option>';
-    (state.ccCenters || []).forEach(cc => {
+    sortedNatural(state.ccCenters, cc => cc.costCenter).forEach(cc => {
       const opt = document.createElement('option');
       opt.value = cc.costCenter;
       opt.textContent = cc.costCenter + (cc.referenceId ? ' — ' + cc.referenceId : '');
@@ -6047,7 +6182,7 @@ function syncCCCompanyOptions(){
 
   // Rebuild checkbox list (preserves _selected)
   dropdownEl.innerHTML = '';
-  (state.meta.devCompanies || []).forEach(c => {
+  sortedNatural(state.meta.devCompanies).forEach(c => {
     const label = document.createElement('label');
     label.style.cssText = 'display:flex;align-items:center;gap:10px;padding:8px 14px;cursor:pointer;font-size:13px;';
     label.onmouseenter = () => label.style.background = '#f3f6fb';
@@ -6804,7 +6939,7 @@ function renderUnitOverview(){
   controls.appendChild(label);
 
   const monthSelect = document.createElement('select');
-  monthSelect.id = 'unitOverviewMonth';
+  monthSelect.id = 'unitOverviewMonth'; monthSelect.setAttribute('data-no-search', '');
   const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   monthNames.forEach((name, index) => {
     const option = document.createElement('option');
@@ -7411,7 +7546,7 @@ function renderLeaseOverview(){
   controls.appendChild(label);
 
   const monthSelect = document.createElement('select');
-  monthSelect.id = 'leaseOverviewMonth';
+  monthSelect.id = 'leaseOverviewMonth'; monthSelect.setAttribute('data-no-search', '');
   const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   monthNames.forEach((name, index) => {
     const option = document.createElement('option');
@@ -8031,7 +8166,7 @@ function renderReport(){
   const controls = document.createElement('div');
   controls.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:12px;';
 
-  const monthSelect = document.createElement('select');
+  const monthSelect = document.createElement('select'); monthSelect.setAttribute('data-no-search', '');
   const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
   monthNames.forEach((name, idx)=>{
     const opt = document.createElement('option'); opt.value = String(idx); opt.textContent = name; if(idx === sel.month) opt.selected = true; monthSelect.appendChild(opt);
@@ -10253,7 +10388,7 @@ function syncLeaseCompanyOptions(){
   if(!sel) return;
   const cur = sel.value;
   sel.innerHTML = '<option value="">(select company)</option>';
-  state.meta.devCompanies.forEach(c=>{
+  sortedNatural(state.meta.devCompanies).forEach(c=>{
     const opt = document.createElement('option'); opt.value = c; opt.textContent = c; sel.appendChild(opt);
   });
   // restore selection if possible
@@ -10309,7 +10444,7 @@ function renderRentalList(){
 // populate invoice category select from developer rentals
 function syncInvoiceCategoryOptions(){
   const sel = qs('#invoiceCategory'); if(!sel) return; const cur = sel.value; sel.innerHTML = '<option value="">(select category)</option>';
-  (state.meta.devRentals||[]).forEach(r=>{ const opt = document.createElement('option'); opt.value = r; opt.textContent = r; sel.appendChild(opt); });
+  sortedNatural(state.meta.devRentals).forEach(r=>{ const opt = document.createElement('option'); opt.value = r; opt.textContent = r; sel.appendChild(opt); });
   if(cur) sel.value = cur;
 }
 
@@ -10438,7 +10573,7 @@ function syncLeaseSupplierOptions(){
   if(!sel) return;
   const cur = sel.value;
   sel.innerHTML = '<option value="">(select supplier)</option>';
-  state.meta.devSuppliers.forEach(s=>{
+  sortedNatural(state.meta.devSuppliers).forEach(s=>{
     const opt = document.createElement('option'); opt.value = s; opt.textContent = s; sel.appendChild(opt);
   });
   if(cur) sel.value = cur;
@@ -10770,7 +10905,7 @@ function syncUnitSpendCategoryOptions(currentValue){
   if(!sel) return;
   sel.innerHTML = '<option value="">(select spend category)</option>';
   const list = state.meta.devSpendCategories || [];
-  list.forEach(c=>{
+  sortedNatural(list).forEach(c=>{
     const opt = document.createElement('option'); opt.value = c; opt.textContent = c; sel.appendChild(opt);
   });
   if(currentValue && list.indexOf(currentValue) === -1){
@@ -10785,7 +10920,7 @@ function syncLeaseArrangementOptions(){
   if(!sel) return;
   const cur = sel.value;
   sel.innerHTML = '<option value="">(select arrangement)</option>';
-  state.meta.devArrangements.forEach(a=>{
+  sortedNatural(state.meta.devArrangements).forEach(a=>{
     const opt = document.createElement('option'); opt.value = a; opt.textContent = a; sel.appendChild(opt);
   });
   if(cur) sel.value = cur;
@@ -10799,7 +10934,7 @@ function syncLeaseInvoicingOptions(){
   if(!sel) return;
   const cur = sel.value;
   sel.innerHTML = '<option value="">(select invoicing)</option>';
-  state.meta.devPayments.forEach(p=>{
+  sortedNatural(state.meta.devPayments).forEach(p=>{
     const opt = document.createElement('option'); opt.value = p; opt.textContent = p; sel.appendChild(opt);
   });
   if(cur) sel.value = cur;
@@ -10900,7 +11035,7 @@ function syncRegistryCategoryOptions(){
   const sel = qs('#editRegistryCategory'); if(!sel) return; 
   const cur = sel.value; 
   sel.innerHTML = '<option value="">Select Category</option>';
-  (state.meta.devRentals||[]).forEach(r=>{ 
+  sortedNatural(state.meta.devRentals).forEach(r=>{ 
     const opt = document.createElement('option'); 
     opt.value = r; 
     opt.textContent = r; 
@@ -10930,7 +11065,7 @@ function syncRegistryLeaseOptions(selectedValues){
   const panel = qs('#editRegistryLeasePanel');
   if(!panel) return;
 
-  const leases = (state.leases || []).filter(l => {
+  const leases = sortedLeases().filter(l => {
     const status = (l.status || 'Enabled').toString().toLowerCase();
     return status !== 'disabled';
   });
@@ -11008,7 +11143,7 @@ function syncRegistryUnitOptions(leaseVals, selectedUnits){
   const leaseFilter = Array.isArray(leaseVals) ? leaseVals.filter(Boolean) : (leaseVals ? [leaseVals] : []);
 
   container.innerHTML = '';
-  const units = leaseFilter.length === 0 ? (state.units || []) : (state.units || []).filter(u => leaseFilter.indexOf(u.lease) !== -1);
+  const units = sortedNatural(leaseFilter.length === 0 ? (state.units || []) : (state.units || []).filter(u => leaseFilter.indexOf(u.lease) !== -1), u => u.unitId || u.id || '');
 
   if(units.length === 0){
     const noUnitsMsg = document.createElement('div');
@@ -11547,7 +11682,7 @@ function openUnitEditModal(unit){
   const leaseSelect = qs('#editUnitLease');
   if(leaseSelect){
     leaseSelect.innerHTML = '<option value="">(select lease)</option>';
-    state.leases.forEach(l => {
+    sortedLeases().forEach(l => {
       const opt = document.createElement('option');
       opt.value = l.leaseNumber || l.id;
       opt.textContent = l.leaseNumber || l.id;
@@ -16578,7 +16713,7 @@ function populateInvoiceTrackingDropdowns(){
   if(supplierSel){
     const cur = supplierSel.value;
     supplierSel.innerHTML = '<option value="">Look up a WD Invoice Num above</option>';
-    (state.meta.devSuppliers || []).forEach(s => {
+    sortedNatural(state.meta.devSuppliers).forEach(s => {
       const opt = document.createElement('option'); opt.value = s; opt.textContent = s; supplierSel.appendChild(opt);
     });
     if(cur) supplierSel.value = cur;

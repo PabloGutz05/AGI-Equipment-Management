@@ -9,7 +9,7 @@
   <meta http-equiv="Expires" content="0">
   <title>AGI Vehicle Lease Management v11.5</title>
   <link rel="icon" type="image/png" href="AGI-Standard-logo-Blue-2025 2.png">
-  <link rel="stylesheet" href="styles.css?v=12.00">
+  <link rel="stylesheet" href="styles.css?v=12.01">
 </head>
 <body>
   <header>
@@ -496,7 +496,7 @@
             <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
               <h3 class="settings-block-title" style="margin:0;">Periods Ready to Accrue</h3>
               <div class="row-center-sm">
-                <select id="accrualsAccrueMonthSelect" style="font-size:12px;padding:4px 8px;height:auto;"></select>
+                <select id="accrualsAccrueMonthSelect" data-no-search style="font-size:12px;padding:4px 8px;height:auto;"></select>
                 <select id="accrualsAccrueYearSelect" style="font-size:12px;padding:4px 8px;height:auto;"></select>
                 <button id="accrualsDownloadDeliverableBtn" type="button" title="Export the currently-open Periods Ready to Accrue batch to Excel — Accumulated and Current Amount on separate tabs" style="padding:6px 12px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;font-weight:700;font-size:12px;cursor:pointer;">Download Deliverable</button>
                 <button id="accrualsAdjustBtn" type="button" class="dev-only-tool" style="display:none;padding:6px 12px;border-radius:6px;border:1px solid #b45309;background:#fffbeb;color:#92400e;font-weight:700;font-size:12px;cursor:pointer;">⚠ Adjustments</button>
@@ -772,7 +772,7 @@
 
             <div id="leaseSeasonalDates" style="display:none;gap:8px;align-items:center">
               <label class="date-label">From
-                <select id="leaseFromMonth" name="leaseFromMonth">
+                <select id="leaseFromMonth" data-no-search name="leaseFromMonth">
                   <option value="">Month</option>
                   <option value="01">Jan</option>
                   <option value="02">Feb</option>
@@ -787,7 +787,7 @@
                   <option value="11">Nov</option>
                   <option value="12">Dec</option>
                 </select>
-                <select id="leaseFromDay" name="leaseFromDay">
+                <select id="leaseFromDay" data-no-search name="leaseFromDay">
                   <option value="">Day</option>
                   <option value="01">1</option>
                   <option value="02">2</option>
@@ -823,7 +823,7 @@
                 </select>
               </label>
               <label class="date-label">To
-                <select id="leaseToMonth" name="leaseToMonth">
+                <select id="leaseToMonth" data-no-search name="leaseToMonth">
                   <option value="">Month</option>
                   <option value="01">Jan</option>
                   <option value="02">Feb</option>
@@ -838,7 +838,7 @@
                   <option value="11">Nov</option>
                   <option value="12">Dec</option>
                 </select>
-                <select id="leaseToDay" name="leaseToDay">
+                <select id="leaseToDay" data-no-search name="leaseToDay">
                   <option value="">Day</option>
                   <option value="01">1</option>
                   <option value="02">2</option>
@@ -1834,7 +1834,7 @@
   </div>
 
   <script src="db.js?v=11.99"></script>
-  <script src="app.js?v=12.01"></script>
+  <script src="app.js?v=12.02"></script>
   <script src="pdfImport.js?v=12.02"></script>
   <script src="unitIdCorrection.js?v=11.99"></script>
   <script src="tasks.js?v=11.99"></script>

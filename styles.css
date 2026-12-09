@@ -554,3 +554,14 @@ button.tk-check-btn:hover{background:#dcfce7 !important;border-color:var(--succe
 @media (min-width:2200px){
   .layout{max-width:2200px;margin:0 auto}
 }
+
+/* Searchable dropdown popup (opened in place of a long <select>'s own list; see openSelectSearch in app.js) */
+.select-search-pop{position:fixed;z-index:100000;background:var(--card);border:1px solid var(--border-strong);border-radius:var(--radius);box-shadow:0 6px 20px rgba(15,23,42,0.15);display:flex;flex-direction:column;overflow:hidden}
+.select-search-pop .select-search-input{margin:6px;width:auto;padding:6px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:var(--fs-md);box-sizing:border-box}
+.select-search-list{overflow-y:auto;padding:0 0 4px}
+.select-search-item{padding:6px 10px;font-size:var(--fs-md);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+.select-search-item.is-active{background:#eef4fc}
+.select-search-item.is-selected{font-weight:600;color:var(--accent)}
+.select-search-item.is-placeholder{color:var(--muted)}
+.select-search-item.is-disabled{color:#9ca3af;cursor:default}
+.select-search-empty{padding:6px 10px;font-size:var(--fs-md);color:var(--muted)}
