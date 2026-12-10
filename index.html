@@ -283,7 +283,7 @@
         <!-- General Invoice Reader: one drop zone for every supported supplier. The supplier is
              detected from the PDF's own text (detectInvoiceType in pdfImport.js); each supplier keeps
              its own parser, review and Send to Registration (TCR/Toyota in #pdfImportReview,
-             Fortbrand in #fbImportReview). Adding a supplier = a detection rule, its parser/review,
+             Fortbrand and Penske in #fbImportReview). Adding a supplier = a detection rule, its parser/review,
              and a chip in the "Suppliers it can read" list below. -->
         <div class="invoice-registration-block">
           <h3 class="invoice-registration-block-title">General Invoice Reader</h3>
@@ -292,8 +292,9 @@
             <span class="supplier-chip">TCR Americas</span>
             <span class="supplier-chip">Toyota Industries Commercial Finance</span>
             <span class="supplier-chip">Fortbrand Services</span>
+            <span class="supplier-chip">Penske Truck Leasing</span>
           </div>
-          <p class="small-muted" style="margin-top:0;">The supplier is detected from the PDF itself; any other PDF is rejected without importing anything. TCR Americas: quarterly usage-detail invoices (per-unit Labour/Parts/Usage rows, repeated per billed month). Toyota: one block per lease contract with its charges. Fortbrand: lease GSE invoices (RPM Posted Invoice RI…): each unit's rent and tax, the extra charges listed under it (Freight, Refurb…) as named Other Charges, and charges tied to no unit as General Charges.</p>
+          <p class="small-muted" style="margin-top:0;">The supplier is detected from the PDF itself; any other PDF is rejected without importing anything. TCR Americas: quarterly usage-detail invoices (per-unit Labour/Parts/Usage rows, repeated per billed month). Toyota: one block per lease contract with its charges. Fortbrand: lease GSE invoices (RPM Posted Invoice RI…): each unit's rent and tax, the extra charges listed under it (Freight, Refurb…) as named Other Charges, and charges tied to no unit as General Charges. Penske: rental invoices (the NRA bundle "Invoice PDF …", one invoice per page, or the single "RENTAL INVOICE") and long-term lease invoices ("Contract And Rental Invoice", many units; the period starts one month before its Period Ending): each unit's time or fixed charge as its rent with its tax, and mileage and fees (Environmental, Vehicle Licensing…) as named Other Charges. When a bundle holds several invoices, pick which one to review and send.</p>
           <div class="pdf-drop-zone" id="pdfImportDropZone" role="button" tabindex="0">
             <strong>Drop the invoice PDF here</strong> or click to browse
             <div id="pdfImportDropFileName" class="small-muted" style="margin-top:4px;"></div>
@@ -305,6 +306,7 @@
           </div>
           <div id="pdfImportDetected" style="display:none;margin-top:10px;font-size:13px;"></div>
           <div id="fbImportReview" style="margin-top:16px;display:none;">
+            <div id="fbImportPicker" style="display:none;margin-bottom:12px;"></div>
             <div id="fbImportHeaderInfo" style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px;font-size:13px;"></div>
             <div id="fbImportWarnings" style="margin-bottom:12px;"></div>
             <div id="fbImportTableWrap" style="overflow-x:auto;"></div>
@@ -1835,7 +1837,7 @@
 
   <script src="db.js?v=11.99"></script>
   <script src="app.js?v=12.03"></script>
-  <script src="pdfImport.js?v=12.02"></script>
+  <script src="pdfImport.js?v=12.03"></script>
   <script src="unitIdCorrection.js?v=11.99"></script>
   <script src="tasks.js?v=11.99"></script>
 </body>

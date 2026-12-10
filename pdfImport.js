@@ -46,13 +46,18 @@
 
   // Reconstructs visual text rows from pdf.js's flat, position-only text items: group items
   // whose baseline (y) is within a couple points of each other, then join left-to-right.
+  // rows.pages[i] is the page (1-based) row i came from, for layouts with one invoice per page;
+  // rows.cells[i] is that row's text pieces left to right, with their left (x) and right (r)
+  // edges, for tables whose empty columns make the plain text ambiguous.
   async function extractRows(pdf){
     const rows = [];
+    rows.pages = [];
+    rows.cells = [];
     for(let p = 1; p <= pdf.numPages; p++){
       const page = await pdf.getPage(p);
       const content = await page.getTextContent();
       const items = content.items
-        .map(it => ({ str: it.str, x: it.transform[4], y: it.transform[5] }))
+        .map(it => ({ str: it.str, x: it.transform[4], y: it.transform[5], r: it.transform[4] + (it.width || 0) }))
         .filter(it => it.str && it.str.trim() !== '');
       const buckets = [];
       items.forEach(it => {
@@ -62,8 +67,9 @@
       });
       buckets.sort((a,b) => b.y - a.y); // PDF y grows upward; top of page first
       buckets.forEach(b => {
-        const text = b.items.slice().sort((a,c) => a.x - c.x).map(i => i.str).join(' ').replace(/\s+/g,' ').trim();
-        if(text) rows.push(text);
+        const sorted = b.items.slice().sort((a,c) => a.x - c.x);
+        const text = sorted.map(i => i.str).join(' ').replace(/\s+/g,' ').trim();
+        if(text){ rows.push(text); rows.pages.push(p); rows.cells.push(sorted.map(i => ({ str: i.str.trim(), x: i.x, r: i.r }))); }
       });
     }
     return rows;
@@ -79,11 +85,12 @@
     if(/Toyota Industries Commercial Finance/i.test(joined) || /Toyotacf\.com/i.test(joined)) return 'toyota';
     if(/Fortbrand Services/i.test(joined) || /fortbrand\.com/i.test(joined)) return 'fortbrand';
     if(/TCR\s+Americas/i.test(joined) || /tcr-group\.com/i.test(joined)) return 'tcr';
+    if(/PENSKE\s+TRUCK\s+LEASING/i.test(joined) || /penske\.com/i.test(joined)) return 'penske';
     return 'unknown';
   }
 
   // Suppliers the General Invoice Reader can read (keep in step with the chips in index.html).
-  const READER_SUPPLIERS = { tcr: 'TCR Americas, LLC', toyota: 'Toyota Industries Commercial Finance', fortbrand: 'Fortbrand Services, LLC' };
+  const READER_SUPPLIERS = { tcr: 'TCR Americas, LLC', toyota: 'Toyota Industries Commercial Finance', fortbrand: 'Fortbrand Services, LLC', penske: 'Penske Truck Leasing Co., L.P.' };
 
   function monthKeyFromMDY(mdy){
     const m = mdy.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
@@ -610,12 +617,12 @@
         const xr = periodRow(x.from, x.to, g.uid);
         const xt = hasLineTax ? (x.tax || 0) : 0;
         xr.other += (x.amount || 0) + xt;
-        xr.otherChargeDetails.push({ name: fortbrandChargeName(x.description), amount: (x.amount || 0).toFixed(2), tax: xt ? xt.toFixed(2) : '', description: x.description });
+        xr.otherChargeDetails.push({ name: x.chargeName || fortbrandChargeName(x.description), amount: (x.amount || 0).toFixed(2), tax: xt ? xt.toFixed(2) : '', description: x.description });
       });
       sharedGeneral.forEach(s => {
         const amt = s.amt[i] || 0, tx = s.tax[i] || 0; if(!amt && !tx) return;
         row.other += amt + tx;
-        row.otherChargeDetails.push({ name: fortbrandChargeName(s.x.description), amount: amt.toFixed(2), tax: tx ? tx.toFixed(2) : '', description: s.x.description });
+        row.otherChargeDetails.push({ name: s.x.chargeName || fortbrandChargeName(s.x.description), amount: amt.toFixed(2), tax: tx ? tx.toFixed(2) : '', description: s.x.description });
       });
     });
     const periods = Object.keys(byPeriod).sort().map(key => {
@@ -627,7 +634,7 @@
       return p;
     });
     const generalCharges = opts.sharedGeneral ? [] : general.map(x => ({
-      name: fortbrandChargeName(x.description), amount: (x.amount || 0).toFixed(2),
+      name: x.chargeName || fortbrandChargeName(x.description), amount: (x.amount || 0).toFixed(2),
       tax: (hasLineTax && x.tax) ? x.tax.toFixed(2) : '', description: x.description
     }));
     const allDates = parsed.lines.map(l => l.from).concat(parsed.lines.map(l => l.to)).filter(Boolean).sort();
@@ -644,6 +651,337 @@
       hasLineTax,
       skippedTotal
     };
+  }
+
+  // ---- Penske Truck Leasing: rental invoices ----
+  // Penske bills one rental agreement (RA) per unit, in two layouts:
+  //  A) "Invoice Summary / Invoice Details", the NRA bundle ("Invoice PDF <NRA> …"): one invoice
+  //     per page, often many pages. "Invoice: C016815782", "Date: December 4, 2026",
+  //     "Original Contract: 15686642", "Invoice Period: 11/18/2026 - 11/25/2026",
+  //     "Unit Number: 387368", "Unit VIN: …"; the summary row "<unit> <type> <time/mileage>
+  //     <misc> <fuel> <DTR> <insurance> <tax> <total>"; the Hours/Days/Weeks/Months/Miles table;
+  //     Misc. Charges ("1-ENVIRONMENTAL FEE 1.0 35.000 35.00", a long name wraps above and below
+  //     its numbers); Tax Total; Invoice Total.
+  //  B) "RENTAL INVOICE" (one SINV per invoice): header row "<customer> <location> <invoice date>
+  //     UPON RCPT <invoice no>", one RENTAL SUMMARY row per RA "<RA> <vehicle> <type> <fixed>
+  //     <billable miles> <mileage> <other> <tax> <total>", then the RA's "DATE OUT: … IN: …",
+  //     "ORIG.AGREEMENT: C015686642" and MISC DETAILS ("ENVIRONMENTAL FEE DY 1.0 35.00 35.00").
+  //  C) "Contract And Rental Invoice", long-term lease billing ("Invoice 0034523965", "LONG TERM
+  //     LEASE: OAK 95-021"): one invoice for many units. Its "Lease Unit Detail" table has one row
+  //     per unit ("403117 OAK Power 1 485 $0.1200 Miles $58.20 $2,308.72 $2,366.92"): the
+  //     period count (Mon/Wk/Day), miles × rate, then the Variable, Fixed, Vehicle adjust, Tax and
+  //     Total charge columns, any of them empty. Only "Period Ending" is printed; the period
+  //     starts that many months/weeks/days earlier (11/25 ending, 1 month → 10/25).
+  // Both become the { header, lines } shape parseFortbrandRows returns, so the Fortbrand review
+  // and Send to Registration do the rest. A unit's own line is its rent: the time charges
+  // (Hours/Days/Weeks/Months, net of any discount), or its mileage when it's billed only by the
+  // mile, and carries the RA's whole tax. Mileage, fees, insurance, fuel and DTR follow as its
+  // named Other Charges. The unit is the Unit Control unit whose UnitId is the Penske unit number
+  // (or VIN); the lease is the Original Contract.
+  const PK_AMT = '(-?[\\d,]*\\.\\d{2})';
+  const pkNum = s => parseFloat(String(s).replace(/[,$]/g,''));
+  const PK_MONTHS = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+  function penskeDate(s){
+    const iso = fortbrandDate((s || '').trim());
+    if(iso) return iso;
+    const m = (s || '').match(/([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})/);
+    const mi = m ? PK_MONTHS.indexOf(m[1].slice(0,3).toLowerCase()) : -1;
+    return mi === -1 ? '' : m[3] + '-' + String(mi + 1).padStart(2,'0') + '-' + m[2].padStart(2,'0');
+  }
+  // Penske writes a contract with or without its "C0" prefix (C015686642 = 15686642), and so do
+  // this system's leases.
+  const penskeLeaseKey = s => String(s || '').trim().toUpperCase().replace(/^C(?=\d)/, '').replace(/^0+(?=\d)/, '');
+
+  // Other Charge type for a Penske line: the Developer tab's type that matches it, else the
+  // line's own name, title-cased ("VEHICLE LICENSING RECOVERY FEE" → "Vehicle Licensing Recovery Fee").
+  function penskeChargeName(description){
+    const list = (state.meta && state.meta.devOtherCharges) || [];
+    const d = (description || '').toLowerCase();
+    const needles = [[/mile/, ['mileage','mile']], [/environment/, ['environment']], [/licens/, ['licens']],
+      [/insurance/, ['insurance']], [/fuel/, ['fuel']], [/\bdtr\b|damage/, ['damage','dtr']], [/one-?way|tow/, ['one-way','one way','tow']]]
+      .filter(([re]) => re.test(d)).map(([, n]) => n)[0] || [];
+    const found = list.find(v => v && needles.some(k => v.toLowerCase().indexOf(k) !== -1))
+      || list.find(v => v && v.toLowerCase() === d);
+    if(found) return found;
+    return (description || '').replace(/^\d+-/, '').trim().toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+  }
+
+  // One RA's lines: the rent line (with the unit and the RA's tax), then its extras.
+  function penskeUnitLines(u){
+    const perMileOnly = !u.time && !!u.mileage;
+    const uom = u.uom ? u.uom.toLowerCase() : 'mi';
+    const lines = [{
+      description: perMileOnly ? `Mileage (${u.milesQty || '?'} ${uom})` : ('Rental time charges' + (u.timeText ? ' (' + u.timeText + ')' : '')),
+      from: u.from, to: u.to || u.from, amount: perMileOnly ? u.mileage : (u.time || 0), tax: u.tax || 0,
+      unitNo: u.unitNo, sn: u.vin || '', rawText: ''
+    }];
+    const extra = (description, amount, name) => {
+      if(amount) lines.push({ description, chargeName: name || penskeChargeName(description), from: u.from, to: u.to || u.from, amount, tax: null, unitNo: '', sn: '', rawText: '' });
+    };
+    if(!perMileOnly) extra(`Mileage (${u.milesQty || '?'} ${uom})`, u.mileage, penskeChargeName('mileage'));
+    u.extras.forEach(x => extra(x.description, x.amount));
+    return lines;
+  }
+
+  // Layout A, one page: null when the page holds no invoice (cover/summary pages of a bundle).
+  function parsePenskeSummaryPage(rows){
+    const joined = rows.join('\n');
+    const get = re => { const m = joined.match(re); return m ? m[1].trim() : ''; };
+    const getAmt = re => { const m = joined.match(re); return m ? pkNum(m[1]) : null; };
+    const docNumber = get(/Invoice:\s*([A-Z]?\d{6,})/);
+    const unitNo = get(/Unit Number:\s*(\S+)/);
+    if(!docNumber || !unitNo) return null;
+    const period = joined.match(/Invoice Period:\s*(\d{1,2}\/\d{1,2}\/\d{2,4})\s*-\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/);
+
+    // Summary row for this unit: Time/Mileage, Misc, Fuel, DTR, Insurance, Tax, Invoice Total.
+    const sumRe = new RegExp('^(\\S+)\\s+(.*?)\\s+' + Array(7).fill(PK_AMT).join('\\s+') + '$');
+    let summary = null;
+    rows.forEach(r => { const m = r.match(sumRe); if(m && (!summary || m[1] === unitNo)) summary = m; });
+    const s = i => summary ? pkNum(summary[3 + i]) : null;
+
+    // Time & mileage table (left-column text can share a row, so match at the row's end).
+    let time = 0, mileage = 0, milesQty = '', oneWay = 0, reefer = 0;
+    const timeText = [];
+    rows.forEach(r => {
+      let m;
+      if((m = r.match(/Reefer Hours\s+(-?[\d,.]+)\s+(-?[\d,]*\.\d+)\s+(-?[\d,]+\.\d{2})$/))){ reefer += pkNum(m[3]); return; }
+      if((m = r.match(/(?:^|\s)(Hours|Days|Weeks|Months)\s+(-?[\d,.]+)\s+(-?[\d,]*\.\d+)\s+(-?[\d,]+\.\d{2})$/))){
+        const amt = pkNum(m[4]);
+        if(amt){ time += amt; timeText.push(m[2] + ' ' + m[1] + ' @ ' + m[3]); }
+        return;
+      }
+      if((m = r.match(/(?:^|\s)Miles\s+(-?[\d,.]+)\s+(-?[\d,]*\.\d+)\s+(-?[\d,]+\.\d{2})$/))){ mileage += pkNum(m[3]); milesQty = m[1]; return; }
+      if((m = r.match(/One-way(?: Towing)? Rate\s+(-?[\d,]*\.\d+)\s+(-?[\d,]+\.\d{2})$/))){ oneWay += pkNum(m[2]); }
+    });
+    // Rent is the Time and Mileage Total less mileage/one-way/reefer, so a discount is netted in.
+    const tmTotal = getAmt(new RegExp('Time and Mileage Total\\s+' + PK_AMT)) ?? s(0);
+    if(tmTotal !== null) time = Math.round((tmTotal - mileage - oneWay - reefer) * 100) / 100;
+
+    // Misc. Charges block: "N-NAME qty rate total", a long NAME wrapping above/below its numbers.
+    const extras = [];
+    const iMisc = rows.findIndex(r => /^Misc\. Charges$/i.test(r));
+    const miscTotal = getAmt(new RegExp('Misc\\. Total\\s+' + PK_AMT)) ?? s(1) ?? 0;
+    if(iMisc !== -1){
+      const items = [];
+      let cur = null;
+      for(let i = iMisc + 1; i < rows.length && !/^Misc\. Total/i.test(rows[i]); i++){
+        const r = rows[i];
+        const nums = r.match(/^(?:(\d+)-(.*?)\s+)?(-?[\d.,]+)\s+(-?[\d.,]+)\s+(-?[\d,]+\.\d{2})$/);
+        const named = r.match(/^\d+-(.*)$/);
+        if(nums && nums[1]){ cur = { name: nums[2], amount: pkNum(nums[5]) }; items.push(cur); }
+        else if(nums){ if(cur && cur.amount === null) cur.amount = pkNum(nums[5]); else { cur = { name: '', amount: pkNum(nums[5]) }; items.push(cur); } }
+        else if(named){ cur = { name: named[1], amount: null }; items.push(cur); }
+        else if(cur) cur.name += ' ' + r;
+      }
+      const sum = items.reduce((t, x) => t + (x.amount || 0), 0);
+      if(items.length && items.every(x => x.amount !== null && x.name.trim()) && Math.round(sum * 100) === Math.round(miscTotal * 100)){
+        items.forEach(x => extras.push({ description: x.name.replace(/\s+/g,' ').trim(), amount: x.amount }));
+      }
+    }
+    if(!extras.length && miscTotal) extras.push({ description: 'Misc. Charges', amount: miscTotal });
+    if(oneWay) extras.push({ description: 'One-way Rate', amount: oneWay });
+    if(reefer) extras.push({ description: 'Reefer Hours', amount: reefer });
+    const insurance = getAmt(new RegExp('Insurance Total\\s+' + PK_AMT)) ?? s(4) ?? 0;
+    if(insurance) extras.push({ description: 'Insurance', amount: insurance });
+    if(s(2)) extras.push({ description: 'Fuel', amount: s(2) });
+    if(s(3)) extras.push({ description: 'DTR (Damage)', amount: s(3) });
+
+    const tax = getAmt(new RegExp('Tax Total\\s+' + PK_AMT)) ?? s(5) ?? 0;
+    const total = getAmt(new RegExp('Invoice Total\\s+' + PK_AMT)) ?? s(6);
+    return {
+      header: {
+        docNumber, leaseNumber: get(/Original Contract:\s*(\S+)/), nraNumber: get(/NRA Number:\s*(\S+)/),
+        invoiceDateIso: penskeDate(get(/(?:^|\s)Date:\s*([A-Za-z]+\.?\s+\d{1,2},?\s+\d{4})/m)),
+        tax, totalAmount: total, subtotalAmount: total !== null ? Math.round((total - tax) * 100) / 100 : null,
+        isCredit: /credit\s+memo/i.test(joined)
+      },
+      units: [{
+        unitNo, vin: get(/Unit VIN:\s*(\S+)/), unitType: summary ? summary[2] : '',
+        from: period ? penskeDate(period[1]) : '', to: period ? penskeDate(period[2]) : '',
+        time, timeText: timeText.join(', '), mileage, milesQty, tax, extras
+      }]
+    };
+  }
+
+  // Layout B: the whole PDF is one invoice, with one RENTAL SUMMARY row per RA.
+  function parsePenskeRentalInvoice(rows){
+    const joined = rows.join('\n');
+    const header = { docNumber:'', leaseNumber:'', nraNumber:'', invoiceDateIso:'', tax:null, totalAmount:null, subtotalAmount:null, isCredit: /credit\s+memo/i.test(joined) };
+    rows.some(r => {
+      const m = r.match(/^\S+\s+\S+\s+(\d{1,2}\/\d{1,2}\/\d{2,4})\s+.*?\s([A-Z]?\d{7,})(?:\s+\d+\s+OF\s+\d+)?$/i);
+      if(m){ header.invoiceDateIso = penskeDate(m[1]); header.docNumber = m[2]; }
+      return !!m;
+    });
+    const iTotal = rows.findIndex(r => /^INVOICE TOTAL$/i.test(r));
+    const totalRow = iTotal !== -1 ? (rows[iTotal + 1] || '').match(/^\$?\s*(-?[\d,]+\.\d{2})$/) : null;
+    if(totalRow) header.totalAmount = pkNum(totalRow[1]);
+
+    const sumRe = new RegExp('^([A-Z]?\\d{6,})\\s+(\\S+)\\s+(.+?)\\s+' + PK_AMT + '\\s+(-?[\\d,]+(?:\\.\\d+)?)\\s+' + [PK_AMT, PK_AMT, PK_AMT, PK_AMT].join('\\s+') + '$');
+    const ras = [];
+    rows.forEach(r => { const m = r.match(sumRe); if(m) ras.push(m); });
+    // "RA #:" but not "NRA #:", which sits inside the same block.
+    const raRows = rows.map((r, i) => /(?:^|[^A-Z])RA #:/.test(r) ? i : -1).filter(i => i !== -1);
+
+    const units = ras.map((m, k) => {
+      const ra = m[1];
+      // This RA's detail block: from its "RA #:" row up to the next RA's (or the PDF's end).
+      let start = rows.findIndex(r => new RegExp('(?:^|[^A-Z])RA #:\\s*' + escapeRegExp(ra) + '\\b').test(r));
+      if(start === -1) start = raRows[k] !== undefined ? raRows[k] : 0;
+      const nextRa = raRows.find(i => i > start);
+      const block = rows.slice(start, nextRa === undefined ? rows.length : nextRa);
+      const bj = block.join('\n');
+      const dates = bj.match(/DATE OUT:\s*(\d{1,2}\/\d{1,2}\/\d{2,4})\s+IN:\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/);
+      const orig = bj.match(/ORIG\.\s*AGREEMENT:\s*(\S+)/i);
+      const nra = bj.match(/NRA #:\s*(\S+)/);
+      if(!header.leaseNumber && orig) header.leaseNumber = orig[1];
+      if(!header.nraNumber && nra) header.nraNumber = nra[1];
+      const other = pkNum(m[7]);
+      // MISC DETAILS lines (the TAX DETAIL column shares their rows, so match at the row's end).
+      const extras = [];
+      const iMisc = block.findIndex(r => /MISC DETAILS/i.test(r));
+      if(iMisc !== -1){
+        block.slice(iMisc + 1).forEach(r => {
+          const x = r.match(/\b([A-Z][A-Z .&\/'-]*?[A-Z])\s+(?:DY|WK|MO|HR|HRS|EA|MI|GAL)\s+(-?[\d.,]+)\s+(-?[\d.,]+)\s+(-?[\d,]+\.\d{2})$/);
+          if(x) extras.push({ description: x[1].trim(), amount: pkNum(x[4]) });
+        });
+      }
+      const miscSum = extras.reduce((t, x) => t + x.amount, 0);
+      const useMisc = extras.length && Math.round(miscSum * 100) === Math.round(other * 100);
+      return {
+        unitNo: m[2], vin: '', unitType: m[3].trim(), ra,
+        from: dates ? penskeDate(dates[1]) : '', to: dates ? penskeDate(dates[2]) : '',
+        time: pkNum(m[4]), timeText: '', mileage: pkNum(m[6]), milesQty: m[5],
+        tax: pkNum(m[8]), total: pkNum(m[9]),
+        extras: useMisc ? extras : (other ? [{ description: 'Other Charges', amount: other }] : [])
+      };
+    });
+    header.tax = units.reduce((t, u) => t + u.tax, 0);
+    if(header.totalAmount === null && units.length) header.totalAmount = units.reduce((t, u) => t + u.total, 0);
+    if(header.totalAmount !== null) header.subtotalAmount = Math.round((header.totalAmount - header.tax) * 100) / 100;
+    return { header, units };
+  }
+
+  // Layout C. Each amount on a unit row is placed in the column whose header ends nearest to it
+  // (the columns are right-aligned); without positions, the row's amounts are read in order
+  // Variable, Fixed, then Total last.
+  function parsePenskeLeaseInvoice(rows){
+    const joined = rows.join('\n');
+    const get = re => { const m = joined.match(re); return m ? m[1].trim() : ''; };
+    const header = {
+      docNumber: get(/Invoice:?\s+(\d{6,})/), leaseNumber: get(/LONG TERM LEASE:\s*([^\n]+)/i), nraNumber: '',
+      invoiceDateIso: penskeDate(get(/Invoice:?\s+\d{6,}\s*\n?\s*(?:Date:\s*)?([A-Za-z]+\.?\s+\d{1,2},?\s+\d{4})/) || get(/Date:\s*([A-Za-z]+\.?\s+\d{1,2},?\s+\d{4})/)),
+      tax: 0, totalAmount: null, subtotalAmount: null, isCredit: /credit\s+memo/i.test(joined)
+    };
+    const iDue = rows.findIndex(r => /^Total due by/i.test(r));
+    const due = iDue !== -1 ? ((rows[iDue].match(/\$\s*(-?[\d,]+\.\d{2})/) || (rows[iDue + 1] || '').match(/^\$\s*(-?[\d,]+\.\d{2})/)) || null) : null;
+    if(due) header.totalAmount = pkNum(due[1]);
+
+    const AMT_CELL = /^\$?-?[\d,]+\.\d{2}$/;
+    // A unit row starts with its unit number (no comma, not followed by an amount — that's the
+    // totals row whose label wrapped) and ends in an amount.
+    const unitRe = /^([A-Za-z0-9-]*\d[A-Za-z0-9-]*)\s+(?![\$\d,]*\.\d{2}\b).*?(?:\$?-?[\d,]+\.\d{2})$/;
+    let cols = null, ending = '', inDetail = false;
+    const units = [];
+    rows.forEach((r, i) => {
+      let m;
+      if((m = r.match(/Period Ending:\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/i))){ ending = penskeDate(m[1]); inDetail = true; }
+      if(!inDetail) return;
+      const cells = (rows.cells && rows.cells[i]) || [];
+      // Column header row: "… charge charge adjust Tax Total charge" (right edges are the columns).
+      if(/\badjust\b/i.test(r) && /Total charge/i.test(r)){
+        const at = re => cells.filter(c => re.test(c.str)).map(c => c.r);
+        const charges = at(/^charge$/i);
+        cols = { variable: charges[0], fixed: charges[1], adjust: at(/^adjust$/i)[0], tax: at(/^Tax$/i)[0], total: at(/^Total charge$/i)[0],
+          mon: at(/^Mon$/i)[0], wk: at(/^Wk$/i)[0], day: at(/^Day$/i)[0] };
+        if(cells.length && cols.mon === undefined){ const pc = cells.find(c => /Mon\s+Wk\s+Day/i.test(c.str)); if(pc){ cols.mon = pc.x + 10; cols.wk = pc.x + 25; cols.day = pc.r; } }
+        return;
+      }
+      if(/^Total\b/i.test(r) || !(m = r.match(unitRe))) return;
+      const u = { unitNo: m[1], vin: '', unitType: '', from: '', to: ending, time: 0, timeText: '', mileage: 0, milesQty: '', tax: 0, extras: [], period: null };
+      const next = rows[i + 1] || '';
+      if(next && !/^(Beginning|Ending):/i.test(next) && !unitRe.test(next) && !/^Total\b/i.test(next)) u.unitType = next;
+      const miles = r.match(/([\d,]+)\s+\$?([\d.]+)\s+(Miles|Kilometers|Km|Hours)\b/i);
+      if(miles){ u.milesQty = miles[1]; u.uom = miles[3]; }
+      const fields = { variable: 0, fixed: 0, adjust: 0, tax: 0, total: null };
+      const amountCells = cells.filter(c => AMT_CELL.test(c.str) && !(miles && c.str.replace('$','') === miles[2]));
+      if(cols && amountCells.length){
+        const names = ['variable','fixed','adjust','tax','total'].filter(k => cols[k] !== undefined);
+        amountCells.forEach(c => {
+          const k = names.reduce((best, n) => Math.abs(cols[n] - c.r) < Math.abs(cols[best] - c.r) ? n : best, names[0]);
+          fields[k] = k === 'total' ? pkNum(c.str) : fields[k] + pkNum(c.str);
+        });
+        // Period count: the small number under Mon/Wk/Day.
+        const pc = cells.find(c => /^\d+$/.test(c.str) && [cols.mon, cols.wk, cols.day].some(e => e !== undefined && Math.abs(e - c.r) < 8));
+        if(pc){
+          const unit = ['mon','wk','day'].filter(k => cols[k] !== undefined).reduce((b, k) => Math.abs(cols[k] - pc.r) < Math.abs(cols[b] - pc.r) ? k : b, 'mon');
+          u.period = { n: Number(pc.str), unit };
+        }
+      } else {
+        const amts = (r.match(/\$?-?[\d,]+\.\d{2}/g) || []).map(pkNum);
+        fields.total = amts.pop();
+        if(miles && amts.length) fields.variable = amts.shift();
+        fields.fixed = amts.shift() || 0;
+        if(amts.length) fields.tax = amts.pop();
+        if(amts.length) fields.adjust = amts.reduce((t, a) => t + a, 0);
+      }
+      u.time = fields.fixed; u.mileage = fields.variable; u.tax = fields.tax; u.total = fields.total;
+      if(fields.adjust) u.extras.push({ description: 'Vehicle Adjust', amount: fields.adjust });
+      units.push(u);
+    });
+    // The period starts N months/weeks/days before Period Ending (default: one month).
+    units.forEach(u => {
+      if(!u.to) return;
+      const p = u.period || { n: 1, unit: 'mon' };
+      const [y, mo, d] = u.to.split('-').map(Number);
+      let start;
+      if(p.unit === 'mon'){
+        const last = new Date(y, mo - 1 - p.n + 1, 0).getDate();
+        start = new Date(y, mo - 1 - p.n, Math.min(d, last));
+      } else start = new Date(y, mo - 1, d - (p.unit === 'wk' ? 7 : 1) * p.n);
+      u.from = start.getFullYear() + '-' + String(start.getMonth() + 1).padStart(2,'0') + '-' + String(start.getDate()).padStart(2,'0');
+      u.timeText = p.n + ' ' + ({ mon: 'month', wk: 'week', day: 'day' })[p.unit] + (p.n === 1 ? '' : 's');
+    });
+    header.tax = units.reduce((t, u) => t + (u.tax || 0), 0);
+    if(header.totalAmount === null && units.length) header.totalAmount = units.reduce((t, u) => t + (u.total || 0), 0);
+    if(header.totalAmount !== null) header.subtotalAmount = Math.round((header.totalAmount - header.tax) * 100) / 100;
+    return { header, units };
+  }
+
+  // Every invoice in a Penske PDF: layouts B and C are one invoice each; layout A has one per page, and pages
+  // with the same invoice number (a multi-unit invoice) are merged. Each comes back as
+  // { header, lines } for buildFortbrand, plus its units for the picker.
+  function parsePenskeInvoices(rows){
+    const invoices = [];
+    const toInvoice = (header, units) => {
+      if(header.isCredit){
+        const neg = n => (n === null || n === undefined) ? n : -Math.abs(n);
+        ['tax','totalAmount','subtotalAmount'].forEach(k => { header[k] = neg(header[k]); });
+        units.forEach(u => { ['time','mileage','tax'].forEach(k => { u[k] = neg(u[k]); }); u.extras.forEach(x => { x.amount = neg(x.amount); }); });
+      }
+      return { header, units, lines: units.reduce((all, u) => all.concat(penskeUnitLines(u)), []) };
+    };
+    if(rows.some(r => /Lease Unit Detail/i.test(r))){
+      const c = parsePenskeLeaseInvoice(rows);
+      if(c.units.length) invoices.push(toInvoice(c.header, c.units));
+      return invoices;
+    }
+    if(rows.some(r => /RENTAL SUMMARY/i.test(r))){
+      const b = parsePenskeRentalInvoice(rows);
+      if(b.units.length) invoices.push(toInvoice(b.header, b.units));
+      return invoices;
+    }
+    const pages = {};
+    rows.forEach((r, i) => { const p = (rows.pages && rows.pages[i]) || 1; (pages[p] = pages[p] || []).push(r); });
+    const byDoc = {};
+    Object.keys(pages).sort((a, b) => a - b).forEach(p => {
+      const a = parsePenskeSummaryPage(pages[p]);
+      if(!a) return;
+      const prev = byDoc[a.header.docNumber];
+      if(!prev){ byDoc[a.header.docNumber] = a; invoices.push(a); return; }
+      prev.units = prev.units.concat(a.units);
+      ['tax','totalAmount','subtotalAmount'].forEach(k => { if(a.header[k] !== null) prev.header[k] = (prev.header[k] || 0) + a.header[k]; });
+    });
+    return invoices.map(a => toInvoice(a.header, a.units));
   }
 
   // ---- Review UI state ----
@@ -1331,6 +1669,10 @@
         loadFortbrandRows(rows, statusEl);
         return;
       }
+      if(invoiceType === 'penske'){
+        loadPenskeRows(rows, statusEl);
+        return;
+      }
       if(invoiceType === 'toyota'){
         const header = parseToyotaHeaderInfo(rows);
         const { units, issues } = parseToyotaBlocks(rows);
@@ -1417,27 +1759,32 @@
 
   wirePdfDropZone('#pdfImportDropZone', '#pdfImportFile', '#pdfImportStatus', file => { setDropFileName(file.name); handleFile(file); });
 
-  // ---- Fortbrand Services: PDF Reader Processor ----
+  // ---- Fortbrand Services and Penske: PDF Reader Processor ----
   // Same procedure as the TCR reader above: drop the PDF, review the parsed amounts in the same
   // interactive tables the registration form uses (one card per billed date range, plus the
   // invoice's General Charges), then Send to Registration fills the real #invoiceForm — nothing is
-  // saved here. State: { header, built, leases, unitLeaseMismatch }.
+  // saved here. State: { type: 'fortbrand' | 'penske', header, built }. A Penske PDF can hold
+  // several invoices (the NRA bundle): _pkBundle keeps them all, and the picker chooses which one
+  // is in the review.
   let _fbReview = null;
+  let _pkBundle = null; // { invoices: [{ header, units, lines }], idx, sent: Set of indexes }
   const fbWrapId = idx => 'fbImportPreview_' + idx;
 
   // Leases to select on the form: the PDF's Contract No. when it's a lease in the system, plus
   // the lease of every matched unit (a unit is only offered under its own lease).
+  // Penske leases are compared without their "C0" prefix (see penskeLeaseKey).
   function fortbrandLeases(header, unitIds){
     const leases = [];
+    const lk = (_fbReview && _fbReview.type === 'penske') ? (s => normKey(penskeLeaseKey(s))) : normKey;
     const add = l => { if(l && !leases.some(x => normKey(x) === normKey(l))) leases.push(l); };
-    const contractRec = (state.leases || []).find(l => normKey(l.leaseNumber || l.id) === normKey(header.leaseNumber));
+    const contractRec = header.leaseNumber ? (state.leases || []).find(l => lk(l.leaseNumber || l.id) === lk(header.leaseNumber)) : null;
     if(contractRec) add((contractRec.leaseNumber || contractRec.id).toString());
     const mismatched = [];
     unitIds.forEach(uid => {
       const rec = (state.units || []).find(u => normKey(u.unitId || u.id) === normKey(uid));
       if(rec && rec.lease){
         add(rec.lease.toString());
-        if(contractRec && normKey(rec.lease) !== normKey(contractRec.leaseNumber || contractRec.id)) mismatched.push(`${uid} (${rec.lease})`);
+        if(contractRec && lk(rec.lease) !== lk(contractRec.leaseNumber || contractRec.id)) mismatched.push(`${uid} (${rec.lease})`);
       }
     });
     return { leases, contractRec, mismatched };
@@ -1447,18 +1794,25 @@
     const wrap = qs('#fbImportReview'), headerWrap = qs('#fbImportHeaderInfo'), warnWrap = qs('#fbImportWarnings'), tableWrap = qs('#fbImportTableWrap');
     if(!wrap || !headerWrap || !warnWrap || !tableWrap || !_fbReview) return;
     const { header, built } = _fbReview;
+    const isPenske = _fbReview.type === 'penske';
+    renderPenskePicker();
     const { leases, contractRec, mismatched } = fortbrandLeases(header, built.matchedUnitIds);
     const isQuarterly = leases.some(l => { const rec = (state.leases || []).find(x => normKey(x.leaseNumber || x.id) === normKey(l)); return !!rec && normKey(rec.arrangement) === 'quarterly'; });
 
     headerWrap.innerHTML = '';
+    const pkUnits = isPenske ? _pkBundle.invoices[_pkBundle.idx].units : [];
     [
       ['Doc Number', escapeHtml(header.docNumber || '(not found)') + (header.isCredit ? ' — Credit Memo: amounts are negative and the Credit category is selected' : '')],
-      ['Contract No. (Lease)', header.leaseNumber ? escapeHtml(header.leaseNumber) + (contractRec ? '' : ' — not a lease in the system; the units\' own leases are used') : '(not found)'],
+      ...(isPenske ? [
+        ['Unit(s)', pkUnits.map(u => escapeHtml(u.unitNo + (u.unitType ? ' — ' + u.unitType : '') + (u.vin ? ' (VIN ' + u.vin + ')' : ''))).join('<br>') || '(none)'],
+        ['NRA Number', escapeHtml(header.nraNumber || '(not found)')]
+      ] : []),
+      [isPenske ? 'Original Contract (Lease)' : 'Contract No. (Lease)', header.leaseNumber ? escapeHtml(header.leaseNumber) + (contractRec ? '' : ' — not a lease in the system; the units\' own leases are used') : '(not found)'],
       ['Leases to select', leases.length ? escapeHtml(leases.join(', ')) : '(none)'],
       ['Overall Period', (built.overallFrom && built.overallTo) ? (formatDate(built.overallFrom) + ' — ' + formatDate(built.overallTo)) : '(none)'],
       ['Invoice Date', header.invoiceDateIso ? formatDate(header.invoiceDateIso) : '(not found)'],
-      ['PDF Totals', header.totalAmount !== null ? `Subtotal ${formatCurrency((header.subtotalAmount || 0).toFixed(2))} + Sales Tax ${formatCurrency((header.tax || 0).toFixed(2))} = ${formatCurrency(header.totalAmount.toFixed(2))}` : '(not found)'],
-      ['Tax', built.hasLineTax ? 'read per line from the PDF' : 'only the invoice total is printed — split equally between the units'],
+      ['PDF Totals', header.totalAmount !== null ? `${isPenske ? 'Charges' : 'Subtotal'} ${formatCurrency((header.subtotalAmount || 0).toFixed(2))} + Sales Tax ${formatCurrency((header.tax || 0).toFixed(2))} = ${formatCurrency(header.totalAmount.toFixed(2))}` : '(not found)'],
+      ['Tax', isPenske ? 'each rental agreement\'s tax, read from the PDF, on its unit' : built.hasLineTax ? 'read per line from the PDF' : 'only the invoice total is printed — split equally between the units'],
       ['WD Invoice Number', 'not in this PDF — enter manually on the registration form']
     ].forEach(([label, val]) => {
       const row = document.createElement('div');
@@ -1471,13 +1825,19 @@
     if(mismatched.length) warnings.push(`Unit(s) registered under a different lease than Contract No. ${header.leaseNumber}: ${mismatched.join(', ')} — their own lease is selected too.`);
     if(header.isCredit && !((state.meta && state.meta.devRentals) || []).some(r => normKey(r) === 'credit')) warnings.push('This is a Credit Memo, but there\'s no "Credit" invoice category set up — add it so the negative amounts can be registered.');
     if(built.periods.length > 1 && !isQuarterly) warnings.push(`This invoice bills ${built.periods.length} separate date ranges, but none of its leases is marked Quarterly — they'll be merged into one period on the registration form.`);
-    if(built.unmatchedUnitIds.length) warnings.push(`${built.unmatchedUnitIds.length} unit(s) in the PDF don't match any UnitId (or serial number) in Unit Control and are skipped with their charges (${formatCurrency(built.skippedTotal.toFixed(2))}): ${built.unmatchedUnitIds.join(', ')}`);
+    if(built.unmatchedUnitIds.length) warnings.push(`${built.unmatchedUnitIds.length} unit(s) in the PDF don't match any UnitId (or ${isPenske ? 'VIN' : 'serial number'}) in Unit Control and are skipped with their charges (${formatCurrency(built.skippedTotal.toFixed(2))}): ${built.unmatchedUnitIds.join(', ')}`);
+    // Penske often swaps the vehicle on a running contract: name the units the contract has now.
+    if(isPenske && built.unmatchedUnitIds.length && contractRec){
+      const lease = (contractRec.leaseNumber || contractRec.id).toString();
+      const onLease = (state.units || []).filter(u => normKey(penskeLeaseKey(u.lease)) === normKey(penskeLeaseKey(lease))).map(u => (u.unitId || u.id) + (u.status ? ' (' + u.status + ')' : ''));
+      warnings.push(`Original Contract ${header.leaseNumber} is lease ${lease} in the system, with unit(s): ${onLease.join(', ') || '(none)'}. If Penske swapped the vehicle, add the new unit in Unit Control under that lease, then read the PDF again.`);
+    }
     if(built.zeroLines.length) warnings.push(`${built.zeroLines.length} line(s) bill nothing and aren't included: ` + built.zeroLines.map(z => z.line.description + (z.unit ? ' (unit ' + z.unit + ')' : '')).join('; '));
     if(!built.hasLineTax && header.tax === null) warnings.push('The invoice\'s Sales Tax couldn\'t be read — no tax was allocated. Enter it manually if this invoice has one.');
     const parsedSum = built.periods.reduce((s, p) => s + periodTotalFromUnitData(p.unitData), 0) + generalChargesTotal(built.generalCharges);
     const pdfTotal = header.totalAmount !== null ? header.totalAmount : (header.subtotalAmount !== null ? header.subtotalAmount + (header.tax || 0) : null);
     if(pdfTotal !== null && Math.round((parsedSum + built.skippedTotal) * 100) !== Math.round(pdfTotal * 100)){
-      warnings.push(`Parsed total (${formatCurrency((parsedSum + built.skippedTotal).toFixed(2))}) doesn't match the PDF's Total USD (${formatCurrency(pdfTotal.toFixed(2))}) — some lines may not have been read correctly.`);
+      warnings.push(`Parsed total (${formatCurrency((parsedSum + built.skippedTotal).toFixed(2))}) doesn't match the PDF's ${isPenske ? 'Invoice Total' : 'Total USD'} (${formatCurrency(pdfTotal.toFixed(2))}) — some lines may not have been read correctly.`);
     }
     warnWrap.innerHTML = '';
     warnings.forEach(msg => {
@@ -1529,16 +1889,59 @@
       if(statusEl) statusEl.textContent = 'This is a Fortbrand PDF, but no unit lines (with a "Unit No.") could be read — this layout isn\'t supported yet.';
       return;
     }
-    _fbReview = { header: parsed.header, built };
+    _fbReview = { type: 'fortbrand', header: parsed.header, built };
     const extraCount = built.extras.length - built.zeroLines.length;
     if(statusEl) statusEl.textContent = `Parsed ${built.unitLineCount} unit line(s) and ${extraCount} extra charge line(s) across ${built.periods.length} period(s) — ${built.matchedUnitIds.length} unit(s) matched` + (built.unmatchedUnitIds.length ? `, ${built.unmatchedUnitIds.length} not in Unit Control.` : '.');
     renderFortbrandReview();
   }
 
-  // Drops the Fortbrand review (state and its rendered tables); the reader's drop zone and
+  // Penske branch of the General Invoice Reader (handleFile). A bundle with several invoices
+  // starts on its first one; the picker switches between them.
+  function loadPenskeRows(rows, statusEl){
+    const invoices = parsePenskeInvoices(rows);
+    if(!invoices.length){
+      if(statusEl) statusEl.textContent = 'This is a Penske PDF, but no invoice (unit number, period and charges) could be read — this layout isn\'t supported yet.';
+      return;
+    }
+    _pkBundle = { invoices, idx: 0, sent: new Set() };
+    showPenskeInvoice(0, statusEl);
+  }
+
+  function showPenskeInvoice(idx, statusEl){
+    _pkBundle.idx = idx;
+    const inv = _pkBundle.invoices[idx];
+    const built = buildFortbrand({ header: inv.header, lines: inv.lines });
+    _fbReview = { type: 'penske', header: inv.header, built };
+    const n = _pkBundle.invoices.length;
+    if(statusEl) statusEl.textContent = (n > 1 ? `This PDF holds ${n} invoices — showing ${idx + 1} of ${n}. ` : '')
+      + `Parsed ${inv.units.length} unit(s) with ${built.extras.length} extra charge line(s) — ${built.matchedUnitIds.length} unit(s) matched`
+      + (built.unmatchedUnitIds.length ? `, ${built.unmatchedUnitIds.length} not in Unit Control.` : '.');
+    renderFortbrandReview();
+  }
+
+  // Invoice picker above the review, shown only when the Penske PDF holds more than one invoice.
+  function renderPenskePicker(){
+    const el = qs('#fbImportPicker');
+    if(!el) return;
+    const show = _fbReview && _fbReview.type === 'penske' && _pkBundle && _pkBundle.invoices.length > 1;
+    el.style.display = show ? '' : 'none';
+    if(!show){ el.innerHTML = ''; return; }
+    const opts = _pkBundle.invoices.map((inv, i) => {
+      const u = inv.units.map(x => x.unitNo).join(', ');
+      const p = inv.units[0] && inv.units[0].from ? ' — ' + formatDate(inv.units[0].from) + ' to ' + formatDate(inv.units[0].to) : '';
+      const t = inv.header.totalAmount !== null ? ' — ' + formatCurrency(inv.header.totalAmount.toFixed(2)) : '';
+      return `<option value="${i}"${i === _pkBundle.idx ? ' selected' : ''}>${_pkBundle.sent.has(i) ? '✓ sent — ' : ''}${i + 1}. ${escapeHtml(inv.header.docNumber)} — unit ${escapeHtml(u)}${escapeHtml(p)}${escapeHtml(t)}</option>`;
+    }).join('');
+    el.innerHTML = `<label style="font-size:13px;"><strong>Invoice in this PDF:</strong> <select id="fbImportPickerSelect">${opts}</select></label> <span class="small-muted">${_pkBundle.sent.size} of ${_pkBundle.invoices.length} sent to registration</span>`;
+    qs('#fbImportPickerSelect').addEventListener('change', e => showPenskeInvoice(Number(e.target.value), qs('#pdfImportStatus')));
+  }
+
+  // Drops the Fortbrand/Penske review (state and its rendered tables); the reader's drop zone and
   // status line are cleared by clearImport.
   function resetFortbrandReview(){
     _fbReview = null;
+    _pkBundle = null;
+    renderPenskePicker();
     ['#fbImportHeaderInfo','#fbImportWarnings','#fbImportTableWrap'].forEach(sel => { const el = qs(sel); if(el) el.innerHTML = ''; });
     const reviewWrap = qs('#fbImportReview'); if(reviewWrap) reviewWrap.style.display = 'none';
   }
@@ -1633,8 +2036,16 @@
   }
 
   const fbSendBtn = qs('#fbImportSendBtn'); if(fbSendBtn) fbSendBtn.addEventListener('click', () => {
+    if(!sendToRegistrationFortbrand()) return;
+    // A Penske bundle with invoices still to send stays loaded, moved on to the next one.
+    if(_fbReview && _fbReview.type === 'penske' && _pkBundle){
+      _pkBundle.sent.add(_pkBundle.idx);
+      const n = _pkBundle.invoices.length;
+      const next = [...Array(n).keys()].map(k => (_pkBundle.idx + 1 + k) % n).find(i => !_pkBundle.sent.has(i));
+      if(next !== undefined){ showPenskeInvoice(next, qs('#pdfImportStatus')); return; }
+    }
     // The form now holds the invoice — clear the reader for the next PDF.
-    if(sendToRegistrationFortbrand()) clearImport();
+    clearImport();
   });
 
   // Reads an invoice PDF from one of the accepted suppliers (keys of SUPPLIER_LABELS) into the
