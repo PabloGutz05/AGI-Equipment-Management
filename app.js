@@ -3723,10 +3723,14 @@ function renderRegistryUnitDetailTable(container, unitDetails){
     });
   });
 
-  const totalRow = document.createElement('div');
-  totalRow.style.cssText = 'text-align:right;padding:8px 4px 2px;font-size:13px;font-weight:700;color:#374151;';
-  totalRow.textContent = 'Total (Tax + Other Charges + Amount): ' + formatCurrency(grandTotal.toFixed(2));
-  container.appendChild(totalRow);
+  // A caller that shows its own invoice total further down (below the General Charges) asks
+  // for the table without one, so the row never shows two different "Total" figures.
+  if(container.dataset.hideTotal !== 'true'){
+    const totalRow = document.createElement('div');
+    totalRow.style.cssText = 'text-align:right;padding:8px 4px 2px;font-size:13px;font-weight:700;color:#374151;';
+    totalRow.textContent = 'Total (Tax + Other Charges + Amount): ' + formatCurrency(grandTotal.toFixed(2));
+    container.appendChild(totalRow);
+  }
   return true;
 }
 
@@ -4082,6 +4086,9 @@ function renderRegistries(keepOpenRegistryId){
       }
       if(pt.unitDetails.length){
         const detailTableEl = document.createElement('div'); detailTableEl.className = 'registry-unit-detail-table';
+        // Single-period invoices show one total, below the General Charges (added further down);
+        // quarterly invoices keep each period's own subtotal and get the overall total there too.
+        if(!isQuarterlyRegistry) detailTableEl.dataset.hideTotal = 'true';
         unitsList.appendChild(detailTableEl);
         renderRegistryUnitDetailTable(detailTableEl, pt.unitDetails);
       } else {
@@ -4103,6 +4110,18 @@ function renderRegistries(keepOpenRegistryId){
           return `<div style="padding:2px 0 2px 40px;font-size:11px;color:#6b7280;"><span style="color:#9ca3af;">↳</span> ${escapeHtml(g.name || '(unnamed)')}: ${escapeHtml(parts)}${descNote}</div>`;
         }).join('');
       unitsList.appendChild(genBox);
+    }
+    // The invoice's real total: every unit's Tax + Other Charges + Amount (all periods) plus the
+    // General Charges, shown last so it reads as the sum of everything listed above it.
+    const unitsTotal = registryPeriodTables.reduce((sum, pt) => sum + pt.unitDetails.reduce((s, d) =>
+      s + (parseFloat(d.tax) || 0) + (parseFloat(d.other) || 0) + (parseFloat(d.charge) || 0), 0), 0);
+    if(registryPeriodTables.some(pt => pt.unitDetails.length) || regGeneral.length){
+      const invoiceTotal = unitsTotal + (regGeneral.length ? generalChargesTotal(regGeneral) : 0);
+      const parts = ['Tax', 'Other Charges', 'Amount'].concat(regGeneral.length ? ['General Charges'] : []);
+      const totalRow = document.createElement('div');
+      totalRow.style.cssText = 'text-align:right;padding:8px 4px 2px;margin-top:4px;border-top:2px solid #e6e9ee;font-size:13px;font-weight:700;color:#374151;';
+      totalRow.textContent = (isQuarterlyRegistry ? 'Invoice Total, all periods (' : 'Total (') + parts.join(' + ') + '): ' + formatCurrency(invoiceTotal.toFixed(2));
+      unitsList.appendChild(totalRow);
     }
     const period = document.createElement('div'); period.innerHTML = `<strong>Period:</strong> ${escapeHtml(formatDate(r.periodStart))} — ${escapeHtml(formatDate(r.periodEnd))}`;
     const submitted = document.createElement('div'); submitted.innerHTML = `<strong>Submitted:</strong> ${escapeHtml(formatDate(r.submittedDate))} <span class="small-muted">(created ${new Date(r.createdAt||'').toLocaleString()})</span>`;
