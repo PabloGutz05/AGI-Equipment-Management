@@ -6574,6 +6574,15 @@ function getDraftUnpaidDisputedEntry(reg, unitIdNorm){
   const disputed = parseArrayField(t.unitsInDispute).some(u => String(u || '').trim().toLowerCase() === unitIdNorm);
   return disputed ? t : null;
 }
+// Display only: the invoice's dispute entry is Cancelled. Every unit on it (disputed or not) is
+// painted sky blue with a dashed border, in the same style as the Draft hold. Coverage for
+// Accruals is unchanged.
+function getCancelledDisputeEntry(reg){
+  const wd = String((reg && reg.wdNumber) || '').trim().toLowerCase();
+  if(!wd || !(state.invoiceTracking || []).length) return null;
+  const t = state.invoiceTracking.find(x => String(x.wdInvoiceNum || '').trim().toLowerCase() === wd);
+  return t && String(t.invoiceStatus || '').trim().toLowerCase() === 'cancelled' ? t : null;
+}
 // A dispute paid while still in Draft paid the disputed amount too, so a credit memo is
 // required to get that money back.
 function invoiceTrackingNeedsCreditMemo(t){
@@ -7305,6 +7314,7 @@ function renderUnitOverview(){
       const creditDays = new Set(); // Track days covered by credit category
       const heldDays = new Map(); // day -> WD of a rental invoice held unpaid by a Draft dispute (getDraftDisputeHold)
       const draftDisputedDays = new Map(); // day -> WD of a Draft + unpaid invoice this unit is disputed on (getDraftUnpaidDisputedEntry)
+      const cancelledDays = new Map(); // day -> WD of a rental invoice whose dispute entry is Cancelled (getCancelledDisputeEntry)
       const registries = state.registries || [];
       const invoices = state.invoices || [];
       
@@ -7335,6 +7345,8 @@ function renderUnitOverview(){
         const hasRentalCategory = category === 'rental' && !draftHold;
         // Disputed unit on a Draft + unpaid invoice: still covered, but painted amber (display only)
         const draftDisputed = hasRentalCategory ? getDraftUnpaidDisputedEntry(reg, (u.unitId || u.id || '').toString().trim().toLowerCase()) : null;
+        // Cancelled invoice: still covered, but painted sky blue (display only)
+        const cancelled = hasRentalCategory ? getCancelledDisputeEntry(reg) : null;
         const hasCreditCategory = category === 'credit';
 
         // Per-period for a quarterly invoice (see getRegistryCoveragePeriods) — a unit only
@@ -7364,6 +7376,7 @@ function renderUnitOverview(){
                 if(hasRentalCategory){
                   coveredDays.set(day, (coveredDays.get(day) || 0) + 1);
                   if(draftDisputed) draftDisputedDays.set(day, reg.wdNumber || '');
+                  if(cancelled) cancelledDays.set(day, reg.wdNumber || '');
                 } else if(draftHold){
                   heldDays.set(day, reg.wdNumber || '');
                 }
@@ -7454,6 +7467,14 @@ function renderUnitOverview(){
           square.style.color = '#92400e';
           square.style.fontWeight = '600';
           square.title = 'In dispute on WD ' + draftDisputedDays.get(d) + ' — invoice in Draft (not in line for payment) and unpaid';
+        } else if(coverageCount === 1 && cancelledDays.has(d)){
+          // Sky blue (dashed border): billed on an invoice whose dispute entry is Cancelled —
+          // display only, coverage unchanged; a disputed unit still gets the pink number below.
+          square.style.backgroundColor = '#e0f2fe';
+          square.style.border = '1px dashed #0284c7';
+          square.style.color = '#075985';
+          square.style.fontWeight = '600';
+          square.title = 'Cancelled invoice — WD ' + cancelledDays.get(d) + ' is Cancelled in Invoice Dispute Tracking';
         } else if(coverageCount === 1){
           // Green for single coverage (even if disabled)
           square.style.backgroundColor = '#dcfce7';
@@ -12699,12 +12720,20 @@ function buildUnitCoverageGrid(unit, gridId, popupId, interactive) {
       // Disputed on a Draft + unpaid invoice (its only coverage): amber like the invoice's other
       // units, pink day number added below.
       const draftDisputedLook = dayState.draftDisputed && dayState.rentalCount === 1 && !dayState.manual && !dayState.credit;
+      // Billed on a Cancelled invoice (its only coverage): sky blue, dashed — display only.
+      const cancelledLook = !draftDisputedLook && dayState.cancelled && dayState.rentalCount === 1 && !dayState.manual && !dayState.credit;
       if(draftDisputedLook){
         if(dayState.disabled) tdDay.style.background = '#7f1d1d';
         sq.style.background = '#451a03';
         sq.style.color = '#fbbf24';
         sq.style.border = '1px solid #f59e0b';
         tdDay.title = `In dispute on WD ${dayState.draftDisputedWd} — invoice in Draft (not in line for payment) and unpaid`;
+      } else if(cancelledLook){
+        if(dayState.disabled) tdDay.style.background = '#7f1d1d';
+        sq.style.background = '#082f49';
+        sq.style.color = '#7dd3fc';
+        sq.style.border = '1px dashed #0ea5e9';
+        tdDay.title = `Cancelled invoice — WD ${dayState.cancelledWd} is Cancelled in Invoice Dispute Tracking`;
       } else if(dayState.disabled){
         tdDay.style.background = '#7f1d1d';
         if(dayState.covered){
@@ -12741,7 +12770,7 @@ function buildUnitCoverageGrid(unit, gridId, popupId, interactive) {
       if(dayState.disputed){
         sq.style.color = '#f472b6';
         sq.style.fontWeight = '800';
-        tdDay.title = draftDisputedLook ? tdDay.title : 'Invoice under dispute for this day';
+        tdDay.title = (draftDisputedLook || cancelledLook) ? tdDay.title : 'Invoice under dispute for this day';
       }
 
       // Manual coverage marking — Accruals coverage panel only (interactive mode). A NEW mark
@@ -12891,6 +12920,8 @@ function getDayState(unitIdNorm, y, m, d, registries, invoices, unit){
           result.rentalCount++; result.covered = true;
           // Disputed on a Draft + unpaid invoice: covered, but shown amber (display only)
           if(getDraftUnpaidDisputedEntry(reg, unitIdNorm)){ result.draftDisputed = true; result.draftDisputedWd = reg.wdNumber || ''; }
+          // Cancelled invoice: covered, but shown sky blue (display only)
+          if(getCancelledDisputeEntry(reg)){ result.cancelled = true; result.cancelledWd = reg.wdNumber || ''; }
         }
       }
       if(cat === 'credit'){ result.credit = true; }
